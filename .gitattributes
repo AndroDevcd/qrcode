@@ -1,0 +1,2 @@
+# the fixtures are compared byte for byte with what the renderers write: their line ends stay LF on every machine
+tests/data/** -text
