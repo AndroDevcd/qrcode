@@ -1,0 +1,223 @@
+mod qrcode_tests_coding;
+
+import ( std.testing, qrcode )
+
+/**
+ * The arithmetic of the encoder against node-qrcode's tests (galois-field, polynomial, reed-solomon-encoder, bit-buffer,
+ * numeric-data, alphanumeric-data, byte-data, kanji-data) and the worked example of ISO 18004 (Annex I: "01234567" in a
+ * version 1-M symbol): the Galois field, polynomials, Reed-Solomon codewords, the bit buffer, and the bits each mode writes.
+ */
+
+/** a text of the failures of a conformance loop, or "" when it had none */
+def failures_text(failures: list<string>) : string {
+    if(failures.size() == 0) { return ""; }
+    made := new string_builder();
+    foreach(f in failures) { made.append("\n  ").append(f); }
+    return made.build();
+}
+
+/** the numbers as "a b c" */
+def numbers_text(values: _int64[]) : string {
+    made := new string_builder();
+    for(i : _int64 = 0; i < sizeof(values); i++) {
+        if(i > 0) { made.append(" "); }
+        made.append("" + values[i]);
+    }
+    return made.build();
+}
+
+/** the bytes a segment writes into a fresh buffer */
+def written_bytes(segment: qr_segment) : _int64[] {
+    buffer := new qr_bit_buffer();
+    segment.write(buffer);
+    return buffer.bytes();
+}
+
+tests "qrcode.coding" {
+    tests "galois_field" {
+        test "log and exp are inverses over the whole field" {
+            failures := new list<string>();
+            for(i : _int64 = 1; i < 255; i++) {
+                if(qr_galois.log(qr_galois.exp(i)) != i) { failures.add("log(exp(" + i + "))"); }
+                if(qr_galois.exp(qr_galois.log(i)) != i) { failures.add("exp(log(" + i + "))"); }
+            }
+            expect(failures.size() == 0, "log and exp" + failures_text(failures));
+        }
+        test "log has no value below 1" {
+            expect_throws<qrcode_exception>() { qr_galois.log(0); };
+        }
+        test "multiplication by zero is zero and multiplication commutes" {
+            expect(qr_galois.mul(0, 1)).should_be(0);
+            expect(qr_galois.mul(1, 0)).should_be(0);
+            expect(qr_galois.mul(0, 0)).should_be(0);
+            failures := new list<string>();
+            for(j : _int64 = 1; j < 255; j++) {
+                if(qr_galois.mul(j, 255 - j) != qr_galois.mul(255 - j, j)) { failures.add("" + j + " * " + (255 - j)); }
+            }
+            expect(failures.size() == 0, "commutative" + failures_text(failures));
+        }
+        test "the field reduces by 0x11D: 2 * 128 is 29" {
+            expect(qr_galois.mul(2, 128)).should_be(29);
+            expect(qr_galois.exp(8)).should_be(29);
+        }
+    }
+
+    tests "polynomials" {
+        test "the generator polynomial of degree 0 is [1], of degree n has n + 1 coefficients" {
+            zero := qr_polynomial.generator(0);
+            expect(sizeof(zero)).should_be(1);
+            expect(zero[0]).should_be(1);
+            failures := new list<string>();
+            for(degree : _int64 = 2; degree <= 68; degree++) {
+                if(sizeof(qr_polynomial.generator(degree)) != degree + 1) { failures.add("degree " + degree); }
+            }
+            expect(failures.size() == 0, "generator sizes" + failures_text(failures));
+        }
+        test "the generator polynomial of degree 7 is the standard's" {
+            // ISO 18004, Annex A: x^7 + a^87 x^6 + a^229 x^5 + a^146 x^4 + a^149 x^3 + a^238 x^2 + a^102 x + a^21
+            g := qr_polynomial.generator(7);
+            expect(numbers_text(g)).should_be(numbers_text(new _int64[] {
+                1, qr_galois.exp(87), qr_galois.exp(229), qr_galois.exp(146), qr_galois.exp(149), qr_galois.exp(238), qr_galois.exp(102), qr_galois.exp(21)
+            }));
+        }
+        test "a product has the sum of the degrees, a remainder less than the divisor's" {
+            p1 := new _int64[] { 0, 1, 2, 3, 4 };
+            p2 := new _int64[] { 5, 6 };
+            expect(sizeof(qr_polynomial.mul(p1, p2))).should_be(6);
+            expect(sizeof(qr_polynomial.remainder(p1, qr_polynomial.generator(2)))).should_be(2);
+        }
+    }
+
+    tests "reed_solomon" {
+        test "an encoder of degree n gives n codewords" {
+            encoder := new qr_reed_solomon(2);
+            expect(encoder.degree).should_be(2);
+            expect(sizeof(encoder.encode(new _int64[] { 48, 49, 50, 51, 52 }))).should_be(2);
+            expect(sizeof(new qr_reed_solomon(10).encode(new _int64[] { 16 }))).should_be(10);
+        }
+        test "a zero codeword gives a zero codeword at degree 1" {
+            expect(numbers_text(new qr_reed_solomon(1).encode(new _int64[] { 0 }))).should_be("0");
+        }
+        test "the ISO 18004 example: the ten error correction codewords of the 1-M data for 01234567" {
+            data := new _int64[] { 0x10, 0x20, 0x0C, 0x56, 0x61, 0x80, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11 };
+            ec := new qr_reed_solomon(10).encode(data);
+            expect(numbers_text(ec)).should_be(numbers_text(new _int64[] { 0xA5, 0x24, 0xD4, 0xC1, 0xED, 0x36, 0xC7, 0x87, 0x2C, 0x55 }));
+        }
+    }
+
+    tests "bit_buffer" {
+        test "eight bits of 'A' are written highest first" {
+            wanted := new bool[] { false, true, false, false, false, false, false, true };
+            buffer := new qr_bit_buffer();
+            expect(buffer.length()).should_be(0);
+            buffer.put(0x41, 8);
+            expect(buffer.length()).should_be(8);
+            failures := new list<string>();
+            for(i : _int64 = 0; i < 8; i++) {
+                if(buffer.bit_at(i) != wanted[i]) { failures.add("bit " + i); }
+            }
+            expect(failures.size() == 0, "the bits of 0x41" + failures_text(failures));
+            expect(numbers_text(buffer.bytes())).should_be("65");
+        }
+        test "single bits pack into bytes, the last one padded" {
+            buffer := new qr_bit_buffer();
+            buffer.put_bit(true);
+            buffer.put(5, 3);
+            buffer.put_bit(true);
+            expect(buffer.length()).should_be(5);
+            expect(numbers_text(buffer.bytes())).should_be("216");    // 1 101 1 000
+        }
+    }
+
+    tests "segments_writing" {
+        test "numeric data: length, bits and the bytes written" {
+            // rows: text, characters, bits, bytes written
+            texts := new string[] { "8", "16", "128", "12345" };
+            lengths := new _int64[] { 1, 2, 3, 5 };
+            bits := new _int64[] { 4, 7, 10, 17 };
+            bytes := new string[] { "128", "32", "32 0", "30 214 128" };
+            failures := new list<string>();
+            for(i : _int64 = 0; i < sizeof(texts); i++) {
+                s := qr_segment.numeric(texts[i]);
+                if(s.mode != qr_mode.numeric) { failures.add(texts[i] + ": mode"); }
+                if(s.length() != lengths[i]) { failures.add(texts[i] + ": length " + s.length()); }
+                if(s.bits_length() != bits[i]) { failures.add(texts[i] + ": bits " + s.bits_length()); }
+                if(numbers_text(written_bytes(s)) != bytes[i]) { failures.add(texts[i] + ": bytes " + numbers_text(written_bytes(s))); }
+            }
+            expect(failures.size() == 0, "numeric data" + failures_text(failures));
+        }
+        test "alphanumeric data: length, bits and the bytes written" {
+            texts := new string[] { "A", "AB", "ABC12" };
+            lengths := new _int64[] { 1, 2, 5 };
+            bits := new _int64[] { 6, 11, 28 };
+            bytes := new string[] { "40", "57 160", "57 168 116 32" };
+            failures := new list<string>();
+            for(i : _int64 = 0; i < sizeof(texts); i++) {
+                s := qr_segment.alphanumeric(texts[i]);
+                if(s.mode != qr_mode.alphanumeric) { failures.add(texts[i] + ": mode"); }
+                if(s.length() != lengths[i]) { failures.add(texts[i] + ": length " + s.length()); }
+                if(s.bits_length() != bits[i]) { failures.add(texts[i] + ": bits " + s.bits_length()); }
+                if(numbers_text(written_bytes(s)) != bytes[i]) { failures.add(texts[i] + ": bytes " + numbers_text(written_bytes(s))); }
+            }
+            expect(failures.size() == 0, "alphanumeric data" + failures_text(failures));
+        }
+        test "byte data from text: the UTF-8 bytes, 8 bits each" {
+            s := qr_segment.bytes("1234");
+            expect(s.mode == qr_mode.byte, "mode");
+            expect(s.length()).should_be(4);
+            expect(s.bits_length()).should_be(32);
+            expect(numbers_text(written_bytes(s))).should_be("49 50 51 52");
+            // nine characters, twelve bytes
+            expect(qr_segment.bytes("½ + ¼ = ¾").length()).should_be(12);
+        }
+        test "byte data from bytes: as they are" {
+            raw := new _int8[] { 1, (231) as _int8, 32, 22 };
+            s := qr_segment.of_bytes(raw);
+            expect(s.length()).should_be(4);
+            expect(s.bits_length()).should_be(32);
+            expect(numbers_text(written_bytes(s))).should_be("1 231 32 22");
+        }
+        test "kanji data: 13 bits a character from the Shift JIS code" {
+            s := qr_segment.kanji("漢字漾癶");
+            expect(s.mode == qr_mode.kanji, "mode");
+            expect(s.length()).should_be(4);
+            expect(s.bits_length()).should_be(52);
+            expect(numbers_text(written_bytes(s))).should_be("57 250 134 174 129 134 0");
+        }
+        test "a kanji segment of characters without a Shift JIS code throws when written" {
+            s := qr_segment.kanji("abc");
+            expect_throws<qrcode_exception>() { written_bytes(s); };
+        }
+        test "the Shift JIS table: 漢 is 0x8ABF, a Latin letter has no code" {
+            expect(qr_sjis.code_of(0x6F22)).should_be(0x8ABF);
+            expect(qr_sjis.code_of(0x61)).should_be(0);
+            expect(qr_sjis.count()).should_be_above(6000);
+        }
+    }
+
+    tests "data_codewords" {
+        test "the ISO 18004 example: 01234567 at 1-M gives the standard's 26 codewords" {
+            segments := new list<qr_segment>();
+            segments.add(qr_segment.numeric("01234567"));
+            codewords := qr_encoder.create_data(1, correction.medium, segments);
+            expect(numbers_text(codewords)).should_be(numbers_text(new _int64[] {
+                0x10, 0x20, 0x0C, 0x56, 0x61, 0x80, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11, 0xEC, 0x11,
+                0xA5, 0x24, 0xD4, 0xC1, 0xED, 0x36, 0xC7, 0x87, 0x2C, 0x55
+            }));
+        }
+        test "every version and level gives exactly the total codewords, with interleaving" {
+            failures := new list<string>();
+            levels := new list<correction>();
+            levels.add(correction.low); levels.add(correction.medium); levels.add(correction.quartile); levels.add(correction.high);
+            for(version : _int64 = 1; version <= 40; version += 13) {
+                foreach(level in levels) {
+                    segments := new list<qr_segment>();
+                    segments.add(qr_segment.alphanumeric("HELLO WORLD"));
+                    codewords := qr_encoder.create_data(version, level, segments);
+                    if(sizeof(codewords) != qr_tables.total_codewords(version)) { failures.add("version " + version + ": " + sizeof(codewords)); }
+                }
+            }
+            expect(failures.size() == 0, "codeword counts" + failures_text(failures));
+        }
+    }
+}

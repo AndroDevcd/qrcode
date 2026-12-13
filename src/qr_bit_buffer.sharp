@@ -1,0 +1,51 @@
+mod qrcode;
+
+/**
+ * A growing sequence of bits, the first bit the most significant of the first byte: where the data of a QR code is written
+ * before it is cut into codewords.
+ *
+ *     bits := new qr_bit_buffer();
+ *     bits.put(0x41, 8);                   // eight bits of 'A'
+ *     bits.put_bit(true);
+ *     bits.length()                        // 9
+ *     bits.bit_at(1)                          // true: the second bit of 0x41
+ *     bits.bytes()                         // the bytes so far, the last one padded with zeros
+ */
+class qr_bit_buffer {
+    private buffer : list<_int64> = new list<_int64>();
+    private count : _int64 = 0;
+
+    /** the bit at `index` (0 is the first) */
+    def bit_at(index: _int64) : bool {
+        return ((buffer.at(index / 8) >> (7 - index % 8)) & 1) == 1;
+    }
+
+    /** the lowest `bits` bits of `value`, the highest first */
+    def put(value: _int64, bits: _int64) {
+        for(i : _int64 = 0; i < bits; i++) {
+            put_bit(((value >> (bits - i - 1)) & 1) == 1);
+        }
+    }
+
+    /** one bit */
+    def put_bit(bit: bool) {
+        index : _int64 = count / 8;
+        if(buffer.size() <= index) { buffer.add(0); }
+        if(bit) {
+            buffer.put(index, buffer.at(index) | (0x80 >> (count % 8)));
+        }
+        count++;
+    }
+
+    /** how many bits are in the buffer */
+    def length() : _int64 {
+        return count;
+    }
+
+    /** the bits as bytes (numbers 0 to 255), the last byte padded with zero bits */
+    def bytes() : _int64[] {
+        result := new _int64[buffer.size()];
+        for(i : _int64 = 0; i < buffer.size(); i++) { result[i] = buffer.at(i); }
+        return result;
+    }
+}

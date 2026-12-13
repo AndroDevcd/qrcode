@@ -1,0 +1,134 @@
+mod qrcode_tests_rendering;
+
+import ( std.testing, std.io, std.image, std.text, qrcode )
+
+/**
+ * The renderers against node-qrcode's renderer tests (svg, utf8, terminal, utils): the SVG's viewBox, width, colours and
+ * opacity; the text forms' shape; the picture's size from scale, width and margin; the PNG bytes. The whole-symbol fixtures
+ * are in qrcode.symbols.
+ */
+
+/** node-qrcode's sample: "sample text" at version 2 */
+def sample() : qrcode {
+    return qrcode.of("sample text").version(2);
+}
+
+/** the lines of `text` */
+def lines_of(text: string) : list<string> {
+    return io_strings.split(text, 10);
+}
+
+tests "qrcode.rendering" {
+    tests "svg" {
+        test "the viewBox is the symbol plus the margin on each side, with the default colours" {
+            svg := sample().to_svg();
+            expect(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 33 33\" shape-rendering=\"crispEdges\">"), "the opening tag");
+            expect(svg.contains("<path fill=\"#ffffff\" d=\"M0 0h33v33H0z\"/>"), "the background");
+            expect(svg.contains("<path stroke=\"#000000\" d=\"M"), "the modules");
+            expect(svg.ends_with("</svg>\n"), "the end");
+            expect(sample().margin(8).to_svg().contains("viewBox=\"0 0 41 41\""), "margin 8");
+            expect(sample().margin(0).to_svg().contains("viewBox=\"0 0 25 25\""), "margin 0");
+        }
+        test "a translucent light colour gets a fill-opacity, a transparent one no background" {
+            svg := sample().light(0xFFFFFF80).to_svg();
+            expect(svg.contains("<path fill=\"#ffffff\" fill-opacity=\".50\" d=\"M0 0h33v33H0z\"/>"), "half opaque white");
+            none := sample().light(0x00000000).dark(0x00000080).to_svg();
+            expect_false(none.contains("fill="));
+            expect(none.contains("stroke=\"#000000\" stroke-opacity=\".50\""), "half opaque black");
+        }
+        test "a size writes width and height" {
+            svg := sample().size(250).to_svg();
+            expect(svg.contains("width=\"250\" height=\"250\" viewBox=\"0 0 33 33\""), "width and height");
+            expect_false(sample().to_svg().contains("width="));
+        }
+        test "the path of a tiny matrix: runs of dark modules become horizontal lines" {
+            m := new qr_matrix(3);
+            m.load(new _int64[] { 1, 1, 0, 0, 0, 1, 1, 0, 1 });
+            expect(qr_render.svg_path(m, 0)).should_be("M0 0.5h2M2 1.5h1M0 2.5h1m1 0h1");
+        }
+    }
+
+    tests "text" {
+        test "the block rendering has margin / 2 empty lines and half as many lines as modules, plus one" {
+            text := sample().to_text();
+            lines := lines_of(text);
+            expect(lines.size()).should_be(2 + 13 + 2);
+            expect(lines.at(0)).should_be("                                 ");
+            expect(lines.at(2).starts_with("    █▀▀▀▀▀█"), "the finder pattern's top edge after four spaces");
+            expect(utf8.code_point_count(lines.at(2))).should_be(33);
+            expect(sample().margin(0).to_text().starts_with("█▀▀▀▀▀█"), "no margin");
+            // without a margin the text ends with the last row's line feed, as node-qrcode's does
+            bare := lines_of(sample().margin(0).to_text());
+            expect(bare.size()).should_be(13 + 1);
+            expect(bare.at(13)).should_be("");
+        }
+        test "inverted text swaps the blocks" {
+            plain := sample().margin(0).to_text();
+            inverted := sample().margin(0).inverted(true).to_text();
+            expect(inverted.starts_with(" ▄▄▄▄▄ "), "the finder pattern's top edge inverted");
+            expect(plain.size() != 0 && inverted.size() != 0, "both render");
+            expect(sample().margin(0).dark(0xFFFFFFFF).light(0x000000FF).to_text()).should_be(inverted);
+        }
+        test "the terminal rendering has a line per module row plus two margins, two spaces a module on ANSI backgrounds" {
+            text := sample().to_terminal();
+            lines := lines_of(text);
+            expect(lines.size()).should_be(25 + 2 + 1);
+            expect(lines.at(27)).should_be("");
+            esc := character.to_string(27);
+            expect(lines.at(0)).should_be(io_strings.repeat(esc + "[47m  " + esc + "[0m", 27));
+            expect(lines.at(1).starts_with(esc + "[47m  " + esc + "[0m" + esc + "[40m  " + esc + "[0m"), "a white margin then the dark finder corner");
+        }
+        test "the small terminal rendering has half the lines, in colour, with an inverse form" {
+            text := sample().to_terminal_small();
+            lines := lines_of(text);
+            expect(lines.size()).should_be(14 + 1);
+            esc := character.to_string(27);
+            expect(lines.at(14)).should_be(esc + "[47m" + esc + "[30m" + esc + "[0m");
+            expect(text.starts_with(esc + "[47m" + esc + "[30m"), "the line setup");
+            expect(text.ends_with(esc + "[0m"), "the reset");
+            inverse := sample().inverted(true).to_terminal_small();
+            expect(inverse.starts_with(esc + "[40m" + esc + "[37m"), "the inverse line setup");
+            expect(inverse.size()).should_be(text.size());
+        }
+    }
+
+    tests "picture" {
+        test "the picture is (modules + 2 * margin) * scale pixels a side" {
+            pic := sample().to_image();
+            expect(pic.width).should_be((25 + 8) * 8);
+            expect(pic.height).should_be((25 + 8) * 8);
+            expect(sample().scale(2).margin(1).to_image().width).should_be(27 * 2);
+        }
+        test "a size that holds the symbol wins over the scale; a smaller one is ignored" {
+            expect(sample().size(320).to_image().width).should_be(320);
+            expect(sample().size(10).to_image().width).should_be(33 * 8);
+        }
+        test "the pixels are the modules in the chosen colours, the margin light" {
+            pic := sample().scale(1).margin(1).dark(0x112233FF).light(0xEEEEEEFF).to_image();
+            expect(pic.pixel(0, 0)).should_be(0xEEEEEEFF);
+            expect(pic.pixel(1, 1)).should_be(0x112233FF);          // the finder pattern's corner
+            expect(pic.pixel(4, 4)).should_be(0x112233FF);          // its centre
+            expect(pic.pixel(2, 2)).should_be(0xEEEEEEFF);          // its inner ring
+            modules := sample().modules();
+            failures := new list<string>();
+            for(y : _int64 = 0; y < 25; y++) {
+                for(x : _int64 = 0; x < 25; x++) {
+                    dark : bool = pic.pixel(x + 1, y + 1) == 0x112233FF;
+                    if(dark != modules.dark(x, y)) { failures.add("(" + x + ", " + y + ")"); }
+                }
+            }
+            expect(failures.size() == 0, "pixels against modules" + (failures.size() > 0 ? ": " + failures.size() + " differ, first " + failures.at(0) : ""));
+        }
+        test "the PNG starts with the PNG signature and is written to a file" {
+            bytes := sample().to_png();
+            expect((bytes[0] & 0xff) == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47, "the signature");
+            target := new file("build/test_code.png");
+            sample().to_png(target);
+            expect(target.exists(), "the file exists");
+            expect(target.size()).should_be(sizeof(bytes));
+            back := image.decode(target.read_bytes());
+            expect(back.width).should_be(33 * 8);
+            target.remove();
+        }
+    }
+}

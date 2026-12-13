@@ -1,0 +1,4 @@
+mod qrcode_tests;
+
+/** the tests of the package: qrcode.tables, qrcode.coding, qrcode.segments, qrcode.masks, qrcode.symbols, qrcode.rendering */
+tests "qrcode" { }

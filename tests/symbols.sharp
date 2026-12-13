@@ -1,0 +1,138 @@
+mod qrcode_tests_symbols;
+
+import ( std.testing, std.io, qrcode )
+
+/**
+ * Whole symbols: the module matrices compared with node-qrcode's fixtures (its e2e toString tests: the SVG of
+ * "http://www.google.com" at H, its utf8 and terminal renderings at M, the utf8 rendering of the bytes 1 2 3 4 5 at L),
+ * the ISO 18004 worked example, python-qrcode's mask choice for "hello" at H, and the interface checks of node-qrcode's
+ * qrcode.test.js (version, level, mask, capacity, refusals). The fixtures are in tests/data, carried into the program.
+ */
+
+/** node-qrcode: test/e2e/svgtag.expected.out */
+@embed("data/google_h.svg")
+class google_svg { }
+
+/** node-qrcode: the expectedUtf8 of test/e2e/toString.test.js */
+@embed("data/google_m.txt")
+class google_text { }
+
+/** node-qrcode: test/e2e/terminal.expected.out */
+@embed("data/google_m.terminal")
+class google_terminal { }
+
+/** node-qrcode: the expectedOutput of 'toString byte-input' in test/e2e/toString.test.js */
+@embed("data/bytes_l.txt")
+class bytes_text { }
+
+/** `count` copies of `piece` */
+def repeat(piece: string, count: _int64) : string {
+    made := new string_builder();
+    for(i : _int64 = 0; i < count; i++) { made.append(piece); }
+    return made.build();
+}
+
+/** the symbol of "ABCDEFG" at `level` */
+def level_of_abc(level: correction) : correction {
+    return qrcode.of("ABCDEFG").correction(level).encode().level;
+}
+
+tests "qrcode.symbols" {
+    test "the SVG of http://www.google.com at H is node-qrcode's" {
+        expect(qrcode.of("http://www.google.com").correction(correction.high).to_svg()).should_be(google_svg.text());
+    }
+    test "the text rendering of http://www.google.com at M is node-qrcode's" {
+        expect(qrcode.of("http://www.google.com").to_text()).should_be(google_text.text());
+        expect(qrcode.of("http://www.google.com").correction(correction.medium).to_text()).should_be(google_text.text());
+    }
+    test "the terminal rendering of http://www.google.com at M is node-qrcode's" {
+        expect(qrcode.of("http://www.google.com").to_terminal() + "\n").should_be(google_terminal.text());
+    }
+    test "the text rendering of the bytes 1 2 3 4 5 at L is node-qrcode's" {
+        expect(qrcode.of_bytes(new _int8[] { 1, 2, 3, 4, 5 }).correction(correction.low).to_text()).should_be(bytes_text.text());
+    }
+    test "the ISO 18004 example 01234567 is a 1-M symbol of 21 modules in numeric mode" {
+        s := qrcode.of("01234567").encode();
+        expect(s.version).should_be(1);
+        expect(s.modules.size()).should_be(21);
+        expect(s.segments.size()).should_be(1);
+        expect(s.segments.at(0).mode == qr_mode.numeric, "numeric mode");
+        expect(s.modules.dark_at(21 - 8, 8), "the dark module at [size - 8][8]");
+        // the finder pattern's corners and centre
+        expect(s.modules.dark(0, 0), "top left finder");
+        expect(s.modules.dark(20, 0), "top right finder");
+        expect(s.modules.dark(0, 20), "bottom left finder");
+        expect_false(s.modules.dark(7, 7));
+    }
+    test "the mask is chosen over the whole symbol, format information included, and is the same every time" {
+        // python-qrcode's test expects mask 6 for "hello" at H; its penalty arithmetic (N3, N4) is not node-qrcode's, which
+        // this port follows, and node-qrcode's rules pick 0 here. The google.com fixtures prove the choice against node-qrcode.
+        first : _int64 = qrcode.of("hello").correction(correction.high).encode().mask;
+        expect(first).should_be(0);
+        expect(qrcode.of("hello").correction(correction.high).encode().mask).should_be(first);
+    }
+    test "a forced version, mask and level are kept" {
+        s := qrcode.of("a123456A").version(1).mask(1).correction(correction.high).encode();
+        expect(s.modules.size()).should_be(21);
+        expect(s.mask).should_be(1);
+        expect(s.version).should_be(1);
+        expect(qrcode.of("data").version(9).encode().version).should_be(9);
+        expect(qrcode.of("data").version(9).encode().modules.size()).should_be(53);
+    }
+    test "a version or mask outside its range is refused at once" {
+        expect_throws<qrcode_exception>() { qrcode.of("a").version(0); };
+        expect_throws<qrcode_exception>() { qrcode.of("a").version(41); };
+        expect_throws<qrcode_exception>() { qrcode.of("a").mask(0 - 1); };
+        expect_throws<qrcode_exception>() { qrcode.of("a").mask(8); };
+    }
+    test "every mask 0 to 7 can be forced" {
+        failures := new list<string>();
+        for(mask : _int64 = 0; mask < 8; mask++) {
+            if(qrcode.of("mask").mask(mask).encode().mask != mask) { failures.add("mask " + mask); }
+        }
+        expect(failures.size() == 0, "masks" + failures_text(failures));
+    }
+    test "the level is medium unless set, and each level is kept" {
+        expect(qrcode.of("ABCDEFG").encode().level == correction.medium, "medium");
+        expect(level_of_abc(correction.low) == correction.low, "low");
+        expect(level_of_abc(correction.medium) == correction.medium, "medium");
+        expect(level_of_abc(correction.quartile) == correction.quartile, "quartile");
+        expect(level_of_abc(correction.high) == correction.high, "high");
+    }
+    test "an empty text, a text too long for a version, and a text too long for any version are refused" {
+        expect_throws<qrcode_exception>() { qrcode.of("").encode(); };
+        thirteen := repeat("a", qr_tables.capacity(2, correction.high, qr_mode.byte) - 1);
+        expect_throws<qrcode_exception>() { qrcode.of(thirteen).version(1).correction(correction.high).encode(); };
+        too_long := repeat("a", qr_tables.capacity(40, correction.high, qr_mode.byte) + 1);
+        expect_throws<qrcode_exception>() { qrcode.of(too_long).version(40).correction(correction.high).encode(); };
+        expect_throws<qrcode_exception>() { qrcode.of(too_long).correction(correction.high).encode(); };
+    }
+    test "version 1 holds 7 bytes, 17 digits, 10 alphanumeric characters or 4 kanji at M" {
+        expect(qrcode.of { it.bytes("abcdefg"); }.encode().version).should_be(1);
+        expect(qrcode.of { it.numeric("12345678901234567"); }.encode().version).should_be(1);
+        expect(qrcode.of { it.alphanumeric("ABCDEFGHIL"); }.encode().version).should_be(1);
+        expect(qrcode.of { it.kanji("ＡＩぐサ"); }.encode().version).should_be(1);
+        expect(qrcode.of(repeat("a", 14)).encode().version).should_be(1);
+        expect(qrcode.of(repeat("a", 15)).encode().version).should_be(2);
+    }
+    test "a text that needs version 40 encodes, with version information and 177 modules" {
+        s := qrcode.of(repeat("7", 7000)).correction(correction.low).encode();
+        expect(s.version).should_be(40);
+        expect(s.modules.size()).should_be(177);
+        expect(s.segments.at(0).mode == qr_mode.numeric, "numeric");
+    }
+    test "the encoding is done once and again after a change" {
+        code := qrcode.of("twice");
+        first := code.encode();
+        expect(code.encode() == first, "the same symbol");
+        expect(code.correction(correction.high).encode() != first, "a new symbol after a change");
+    }
+}
+
+/** a text of the failures of a conformance loop, or "" when it had none */
+def failures_text(failures: list<string>) : string {
+    if(failures.size() == 0) { return ""; }
+    made := new string_builder();
+    foreach(f in failures) { made.append("\n  ").append(f); }
+    return made.build();
+}

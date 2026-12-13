@@ -1,0 +1,376 @@
+mod qrcode_tests_tables;
+
+import ( std.testing, qrcode )
+
+/**
+ * The tables of ISO 18004 as qr_tables gives them, against the vectors of node-qrcode's tests (utils, alignment-pattern,
+ * finder-pattern, error-correction-code, mode, version, format-info): symbol sizes, capacities of every version and level in
+ * every mode, the smallest version for a text, alignment pattern coordinates, character count bits, format and version
+ * information. A conformance table is one test that loops over its rows and names every failing one.
+ */
+
+/** the four levels in the order of the tables: L, M, Q, H */
+def levels() : list<correction> {
+    result := new list<correction>();
+    result.add(correction.low);
+    result.add(correction.medium);
+    result.add(correction.quartile);
+    result.add(correction.high);
+    return result;
+}
+
+/** the names of the levels, for the rows */
+def level_names() : string[] {
+    return new string[] { "L", "M", "Q", "H" };
+}
+
+/** `count` copies of `piece` */
+def repeat(piece: string, count: _int64) : string {
+    made := new string_builder();
+    for(i : _int64 = 0; i < count; i++) { made.append(piece); }
+    return made.build();
+}
+
+/** a text of the failures of a conformance loop, or "" when it had none */
+def failures_text(failures: list<string>) : string {
+    if(failures.size() == 0) { return ""; }
+    made := new string_builder();
+    foreach(f in failures) { made.append("\n  ").append(f); }
+    return made.build();
+}
+
+/** the capacity table of `mode` */
+def capacity_table(mode: qr_mode) : _int64[] {
+    when(mode) {
+        qr_mode.numeric -> { return expected_tables.numeric_capacity(); }
+        qr_mode.alphanumeric -> { return expected_tables.alphanumeric_capacity(); }
+        qr_mode.kanji -> { return expected_tables.kanji_capacity(); }
+    }
+    return expected_tables.byte_capacity();
+}
+
+/** a segment of `mode` with `length` characters (the content does not matter for the version choice, as in node-qrcode's test) */
+def segment_of_length(mode: qr_mode, length: _int64) : qr_segment {
+    when(mode) {
+        qr_mode.numeric -> { return qr_segment.numeric(repeat("-", length)); }
+        qr_mode.alphanumeric -> { return qr_segment.alphanumeric(repeat("-", length)); }
+        qr_mode.kanji -> { return qr_segment.kanji(repeat("-", length)); }
+    }
+    return qr_segment.bytes(repeat("-", length));
+}
+
+/** every mode, in the order numeric, alphanumeric, kanji, byte */
+def modes() : list<qr_mode> {
+    result := new list<qr_mode>();
+    result.add(qr_mode.numeric);
+    result.add(qr_mode.alphanumeric);
+    result.add(qr_mode.kanji);
+    result.add(qr_mode.byte);
+    return result;
+}
+
+/** the vectors of node-qrcode's tests, as flat arrays */
+class expected_tables {
+    /** numeric capacity for versions 1 to 40, four numbers a version: L, M, Q, H (node-qrcode's version.test.js) */
+    static def numeric_capacity() : _int64[] {
+        return new _int64[] {
+            41, 34, 27, 17, 77, 63, 48, 34, 127, 101, 77, 58, 187, 149, 111, 82,
+            255, 202, 144, 106, 322, 255, 178, 139, 370, 293, 207, 154, 461, 365, 259, 202,
+            552, 432, 312, 235, 652, 513, 364, 288, 772, 604, 427, 331, 883, 691, 489, 374,
+            1022, 796, 580, 427, 1101, 871, 621, 468, 1250, 991, 703, 530, 1408, 1082, 775, 602,
+            1548, 1212, 876, 674, 1725, 1346, 948, 746, 1903, 1500, 1063, 813, 2061, 1600, 1159, 919,
+            2232, 1708, 1224, 969, 2409, 1872, 1358, 1056, 2620, 2059, 1468, 1108, 2812, 2188, 1588, 1228,
+            3057, 2395, 1718, 1286, 3283, 2544, 1804, 1425, 3517, 2701, 1933, 1501, 3669, 2857, 2085, 1581,
+            3909, 3035, 2181, 1677, 4158, 3289, 2358, 1782, 4417, 3486, 2473, 1897, 4686, 3693, 2670, 2022,
+            4965, 3909, 2805, 2157, 5253, 4134, 2949, 2301, 5529, 4343, 3081, 2361, 5836, 4588, 3244, 2524,
+            6153, 4775, 3417, 2625, 6479, 5039, 3599, 2735, 6743, 5313, 3791, 2927, 7089, 5596, 3993, 3057
+        };
+    }
+
+    /** alphanumeric capacity for versions 1 to 40, four numbers a version: L, M, Q, H (node-qrcode's version.test.js) */
+    static def alphanumeric_capacity() : _int64[] {
+        return new _int64[] {
+            25, 20, 16, 10, 47, 38, 29, 20, 77, 61, 47, 35, 114, 90, 67, 50,
+            154, 122, 87, 64, 195, 154, 108, 84, 224, 178, 125, 93, 279, 221, 157, 122,
+            335, 262, 189, 143, 395, 311, 221, 174, 468, 366, 259, 200, 535, 419, 296, 227,
+            619, 483, 352, 259, 667, 528, 376, 283, 758, 600, 426, 321, 854, 656, 470, 365,
+            938, 734, 531, 408, 1046, 816, 574, 452, 1153, 909, 644, 493, 1249, 970, 702, 557,
+            1352, 1035, 742, 587, 1460, 1134, 823, 640, 1588, 1248, 890, 672, 1704, 1326, 963, 744,
+            1853, 1451, 1041, 779, 1990, 1542, 1094, 864, 2132, 1637, 1172, 910, 2223, 1732, 1263, 958,
+            2369, 1839, 1322, 1016, 2520, 1994, 1429, 1080, 2677, 2113, 1499, 1150, 2840, 2238, 1618, 1226,
+            3009, 2369, 1700, 1307, 3183, 2506, 1787, 1394, 3351, 2632, 1867, 1431, 3537, 2780, 1966, 1530,
+            3729, 2894, 2071, 1591, 3927, 3054, 2181, 1658, 4087, 3220, 2298, 1774, 4296, 3391, 2420, 1852
+        };
+    }
+
+    /** kanji capacity for versions 1 to 40, four numbers a version: L, M, Q, H (node-qrcode's version.test.js) */
+    static def kanji_capacity() : _int64[] {
+        return new _int64[] {
+            10, 8, 7, 4, 20, 16, 12, 8, 32, 26, 20, 15, 48, 38, 28, 21,
+            65, 52, 37, 27, 82, 65, 45, 36, 95, 75, 53, 39, 118, 93, 66, 52,
+            141, 111, 80, 60, 167, 131, 93, 74, 198, 155, 109, 85, 226, 177, 125, 96,
+            262, 204, 149, 109, 282, 223, 159, 120, 320, 254, 180, 136, 361, 277, 198, 154,
+            397, 310, 224, 173, 442, 345, 243, 191, 488, 384, 272, 208, 528, 410, 297, 235,
+            572, 438, 314, 248, 618, 480, 348, 270, 672, 528, 376, 284, 721, 561, 407, 315,
+            784, 614, 440, 330, 842, 652, 462, 365, 902, 692, 496, 385, 940, 732, 534, 405,
+            1002, 778, 559, 430, 1066, 843, 604, 457, 1132, 894, 634, 486, 1201, 947, 684, 518,
+            1273, 1002, 719, 553, 1347, 1060, 756, 590, 1417, 1113, 790, 605, 1496, 1176, 832, 647,
+            1577, 1224, 876, 673, 1661, 1292, 923, 701, 1729, 1362, 972, 750, 1817, 1435, 1024, 784
+        };
+    }
+
+    /** byte capacity for versions 1 to 40, four numbers a version: L, M, Q, H (node-qrcode's version.test.js) */
+    static def byte_capacity() : _int64[] {
+        return new _int64[] {
+            17, 14, 11, 7, 32, 26, 20, 14, 53, 42, 32, 24, 78, 62, 46, 34,
+            106, 84, 60, 44, 134, 106, 74, 58, 154, 122, 86, 64, 192, 152, 108, 84,
+            230, 180, 130, 98, 271, 213, 151, 119, 321, 251, 177, 137, 367, 287, 203, 155,
+            425, 331, 241, 177, 458, 362, 258, 194, 520, 412, 292, 220, 586, 450, 322, 250,
+            644, 504, 364, 280, 718, 560, 394, 310, 792, 624, 442, 338, 858, 666, 482, 382,
+            929, 711, 509, 403, 1003, 779, 565, 439, 1091, 857, 611, 461, 1171, 911, 661, 511,
+            1273, 997, 715, 535, 1367, 1059, 751, 593, 1465, 1125, 805, 625, 1528, 1190, 868, 658,
+            1628, 1264, 908, 698, 1732, 1370, 982, 742, 1840, 1452, 1030, 790, 1952, 1538, 1112, 842,
+            2068, 1628, 1168, 898, 2188, 1722, 1228, 958, 2303, 1809, 1283, 983, 2431, 1911, 1351, 1051,
+            2563, 1989, 1423, 1093, 2699, 2099, 1499, 1139, 2809, 2213, 1579, 1219, 2953, 2331, 1663, 1273
+        };
+    }
+
+    /** the version information of versions 7 to 40 */
+    static def version_bits() : _int64[] {
+        return new _int64[] {
+            0x07C94, 0x085BC, 0x09A99, 0x0A4D3, 0x0BBF6, 0x0C762, 0x0D847, 0x0E60D,
+            0x0F928, 0x10B78, 0x1145D, 0x12A17, 0x13532, 0x149A6, 0x15683, 0x168C9,
+            0x177EC, 0x18EC4, 0x191E1, 0x1AFAB, 0x1B08E, 0x1CC1A, 0x1D33F, 0x1ED75,
+            0x1F250, 0x209D5, 0x216F0, 0x228BA, 0x2379F, 0x24B0B, 0x2542E, 0x26A64,
+            0x27541, 0x28C69
+        };
+    }
+
+    /** the alignment coordinates of versions 1 to 40: for each version its count, then the values (alignment-pattern.test.js) */
+    static def alignment_table() : _int64[] {
+        return new _int64[] {
+            0, 2, 6, 18, 2, 6, 22, 2, 6, 26, 2, 6, 30, 2, 6, 34,
+            3, 6, 22, 38, 3, 6, 24, 42, 3, 6, 26, 46, 3, 6, 28, 50,
+            3, 6, 30, 54, 3, 6, 32, 58, 3, 6, 34, 62, 4, 6, 26, 46,
+            66, 4, 6, 26, 48, 70, 4, 6, 26, 50, 74, 4, 6, 30, 54, 78,
+            4, 6, 30, 56, 82, 4, 6, 30, 58, 86, 4, 6, 34, 62, 90, 5,
+            6, 28, 50, 72, 94, 5, 6, 26, 50, 74, 98, 5, 6, 30, 54, 78,
+            102, 5, 6, 28, 54, 80, 106, 5, 6, 32, 58, 84, 110, 5, 6, 30,
+            58, 86, 114, 5, 6, 34, 62, 90, 118, 6, 6, 26, 50, 74, 98, 122,
+            6, 6, 30, 54, 78, 102, 126, 6, 6, 26, 52, 78, 104, 130, 6, 6,
+            30, 56, 82, 108, 134, 6, 6, 34, 60, 86, 112, 138, 6, 6, 30, 58,
+            86, 114, 142, 6, 6, 34, 62, 90, 118, 146, 7, 6, 30, 54, 78, 102,
+            126, 150, 7, 6, 24, 50, 76, 102, 128, 154, 7, 6, 28, 54, 80, 106,
+            132, 158, 7, 6, 32, 58, 84, 110, 136, 162, 7, 6, 26, 54, 82, 110,
+            138, 166, 7, 6, 30, 58, 86, 114, 142, 170
+        };
+    }
+
+    /** the format information for each level (L, M, Q, H) and each mask 0 to 7 (format-info.test.js) */
+    static def format_bits() : _int64[] {
+        return new _int64[] {
+            0x77c4, 0x72f3, 0x7daa, 0x789d, 0x662f, 0x6318, 0x6c41, 0x6976,
+            0x5412, 0x5125, 0x5e7c, 0x5b4b, 0x45f9, 0x40ce, 0x4f97, 0x4aa0,
+            0x355f, 0x3068, 0x3f31, 0x3a06, 0x24b4, 0x2183, 0x2eda, 0x2bed,
+            0x1689, 0x13be, 0x1ce7, 0x19d0, 0x0762, 0x0255, 0x0d0c, 0x083b
+        };
+    }
+}
+
+tests "qrcode.tables" {
+    test "the symbol size of every version is 17 + 4 * version" {
+        failures := new list<string>();
+        for(version : _int64 = 1; version <= 40; version++) {
+            if(qr_tables.symbol_size(version) != 17 + 4 * version) { failures.add("version " + version + ": " + qr_tables.symbol_size(version)); }
+        }
+        expect(failures.size() == 0, "symbol sizes" + failures_text(failures));
+        expect(qr_tables.symbol_size(1)).should_be(21);
+        expect(qr_tables.symbol_size(40)).should_be(177);
+    }
+    test "a version outside 1 to 40 is refused" {
+        expect_throws<qrcode_exception>() { qr_tables.symbol_size(0); };
+        expect_throws<qrcode_exception>() { qr_tables.symbol_size(41); };
+        expect_throws<qrcode_exception>() { qr_tables.capacity(0, correction.low, qr_mode.byte); };
+        expect_throws<qrcode_exception>() { qr_tables.capacity(41, correction.low, qr_mode.byte); };
+        expect_false(qr_tables.is_version(0));
+        expect_false(qr_tables.is_version(41));
+        expect_true(qr_tables.is_version(40));
+    }
+    test "every version has codewords, and every level a positive number of blocks" {
+        failures := new list<string>();
+        for(version : _int64 = 1; version <= 40; version++) {
+            if(qr_tables.total_codewords(version) <= 0) { failures.add("codewords of version " + version); }
+            l : _int64 = 0;
+            foreach(level in levels()) {
+                if(qr_tables.ec_blocks(version, level) <= 0) { failures.add("blocks of version " + version + "-" + level_names()[l]); }
+                l++;
+            }
+        }
+        expect(failures.size() == 0, "positive counts" + failures_text(failures));
+    }
+    test "the error correction codewords are what the byte capacity leaves of the total" {
+        failures := new list<string>();
+        for(version : _int64 = 1; version <= 40; version++) {
+            total : _int64 = qr_tables.total_codewords(version);
+            reserved_bytes : _int64 = (qr_tables.char_count_bits(qr_mode.byte, version) + 4 + 7) / 8;
+            l : _int64 = 0;
+            foreach(level in levels()) {
+                data : _int64 = qr_tables.capacity(version, level, qr_mode.byte) + reserved_bytes;
+                if(qr_tables.ec_codewords(version, level) != total - data) {
+                    failures.add("version " + version + "-" + level_names()[l] + ": " + qr_tables.ec_codewords(version, level) + " not " + (total - data));
+                }
+                l++;
+            }
+        }
+        expect(failures.size() == 0, "error correction codewords" + failures_text(failures));
+    }
+    test "the BCH digit is the position of the highest bit" {
+        expect(qr_tables.bch_digit(0)).should_be(0);
+        expect(qr_tables.bch_digit(1)).should_be(1);
+        expect(qr_tables.bch_digit(2)).should_be(2);
+        expect(qr_tables.bch_digit(4)).should_be(3);
+        expect(qr_tables.bch_digit(8)).should_be(4);
+    }
+    test "character count bits by version range and mode" {
+        numeric_bits := new _int64[] { 10, 12, 14 };
+        alpha_bits := new _int64[] { 9, 11, 13 };
+        byte_bits := new _int64[] { 8, 16, 16 };
+        kanji_bits := new _int64[] { 8, 10, 12 };
+        failures := new list<string>();
+        for(version : _int64 = 1; version <= 40; version++) {
+            range : _int64 = version < 10 ? 0 : (version < 27 ? 1 : 2);
+            if(qr_tables.char_count_bits(qr_mode.numeric, version) != numeric_bits[range]) { failures.add("numeric at version " + version); }
+            if(qr_tables.char_count_bits(qr_mode.alphanumeric, version) != alpha_bits[range]) { failures.add("alphanumeric at version " + version); }
+            if(qr_tables.char_count_bits(qr_mode.byte, version) != byte_bits[range]) { failures.add("byte at version " + version); }
+            if(qr_tables.char_count_bits(qr_mode.kanji, version) != kanji_bits[range]) { failures.add("kanji at version " + version); }
+        }
+        expect(failures.size() == 0, "character count bits" + failures_text(failures));
+        expect_throws<qrcode_exception>() { qr_tables.char_count_bits(qr_mode.byte, 0); };
+    }
+    test "the capacity of every version and level in every mode" {
+        failures := new list<string>();
+        foreach(mode in modes()) {
+            table := capacity_table(mode);
+            for(version : _int64 = 1; version <= 40; version++) {
+                l : _int64 = 0;
+                foreach(level in levels()) {
+                    got : _int64 = qr_tables.capacity(version, level, mode);
+                    wanted : _int64 = table[(version - 1) * 4 + l];
+                    if(got != wanted) { failures.add(qr_segmenter.mode_name(mode) + " " + version + "-" + level_names()[l] + ": " + got + " not " + wanted); }
+                    l++;
+                }
+            }
+        }
+        expect(failures.size() == 0, "capacities" + failures_text(failures));
+    }
+    test "the smallest version for a text of exactly the capacity, in every mode and level" {
+        failures := new list<string>();
+        foreach(mode in modes()) {
+            table := capacity_table(mode);
+            for(version : _int64 = 1; version <= 40; version++) {
+                l : _int64 = 0;
+                foreach(level in levels()) {
+                    one := new list<qr_segment>();
+                    one.add(segment_of_length(mode, table[(version - 1) * 4 + l]));
+                    got : _int64 = qr_tables.best_version(one, level);
+                    if(got != version) { failures.add(qr_segmenter.mode_name(mode) + " " + version + "-" + level_names()[l] + ": " + got); }
+                    l++;
+                }
+            }
+        }
+        expect(failures.size() == 0, "best version" + failures_text(failures));
+    }
+    test "a text one past the capacity of version 40 has no version, alone or split in two" {
+        failures := new list<string>();
+        foreach(mode in modes()) {
+            table := capacity_table(mode);
+            l : _int64 = 0;
+            foreach(level in levels()) {
+                too_long : _int64 = table[39 * 4 + l] + 1;
+                one := new list<qr_segment>();
+                one.add(segment_of_length(mode, too_long));
+                if(qr_tables.best_version(one, level) != 0) { failures.add(qr_segmenter.mode_name(mode) + "-" + level_names()[l] + " alone"); }
+                two := new list<qr_segment>();
+                two.add(segment_of_length(mode, too_long / 2 - 1));
+                two.add(segment_of_length(mode, too_long / 2));
+                if(qr_tables.best_version(two, level) != 0) { failures.add(qr_segmenter.mode_name(mode) + "-" + level_names()[l] + " in two"); }
+                l++;
+            }
+        }
+        expect(failures.size() == 0, "too long" + failures_text(failures));
+    }
+    test "no segments take version 1, two mixed segments take some version" {
+        expect(qr_tables.best_version(new list<qr_segment>(), correction.medium)).should_be(1);
+        two := new list<qr_segment>();
+        two.add(qr_segment.bytes("abc"));
+        two.add(qr_segment.numeric("1234"));
+        expect(qr_tables.best_version(two, correction.medium)).should_be(1);
+    }
+    test "the alignment coordinates and pattern positions of every version" {
+        table := expected_tables.alignment_table();
+        failures := new list<string>();
+        at : _int64 = 0;
+        for(version : _int64 = 1; version <= 40; version++) {
+            count : _int64 = table[at];
+            at++;
+            got := qr_tables.alignment_coords(version);
+            same : bool = sizeof(got) == count;
+            for(i : _int64 = 0; same && i < count; i++) { if(got[i] != table[at + i]) { same = false; } }
+            if(!same) { failures.add("coordinates of version " + version); }
+            positions := qr_tables.alignment_positions(version);
+            wanted_positions : _int64 = count == 0 ? 0 : count * count - 3;
+            if(sizeof(positions) != wanted_positions * 2) { failures.add("positions of version " + version + ": " + (sizeof(positions) / 2)); }
+            for(i : _int64 = 0; i < sizeof(positions); i++) {
+                found : bool = false;
+                for(k : _int64 = 0; k < count; k++) { if(table[at + k] == positions[i]) { found = true; } }
+                if(!found) { failures.add("position " + positions[i] + " of version " + version); }
+            }
+            at += count;
+        }
+        expect(failures.size() == 0, "alignment patterns" + failures_text(failures));
+    }
+    test "version 7 has its six alignment patterns at (6,22) (22,6) (22,22) (22,38) (38,22) (38,38)" {
+        positions := qr_tables.alignment_positions(7);
+        expect(sizeof(positions)).should_be(12);
+        expect(positions[0]).should_be(6);
+        expect(positions[1]).should_be(22);
+        expect(positions[2]).should_be(22);
+        expect(positions[3]).should_be(6);
+        expect(positions[10]).should_be(38);
+        expect(positions[11]).should_be(38);
+    }
+    test "every version has three finder patterns at the corners" {
+        failures := new list<string>();
+        for(version : _int64 = 1; version <= 40; version++) {
+            p := qr_tables.finder_positions(version);
+            size : _int64 = qr_tables.symbol_size(version);
+            if(sizeof(p) != 6 || p[0] != 0 || p[1] != 0 || p[2] != 0 || p[3] != size - 7 || p[4] != size - 7 || p[5] != 0) { failures.add("version " + version); }
+        }
+        expect(failures.size() == 0, "finder patterns" + failures_text(failures));
+    }
+    test "the format information of every level and mask" {
+        table := expected_tables.format_bits();
+        failures := new list<string>();
+        l : _int64 = 0;
+        foreach(level in levels()) {
+            for(mask : _int64 = 0; mask < 8; mask++) {
+                got : _int64 = qr_tables.format_bits(level, mask);
+                if(got != table[l * 8 + mask]) { failures.add(level_names()[l] + " mask " + mask + ": " + got); }
+            }
+            l++;
+        }
+        expect(failures.size() == 0, "format information" + failures_text(failures));
+    }
+    test "the version information of versions 7 to 40, none below 7" {
+        table := expected_tables.version_bits();
+        failures := new list<string>();
+        for(version : _int64 = 7; version <= 40; version++) {
+            got : _int64 = qr_tables.version_bits(version);
+            if(got != table[version - 7]) { failures.add("version " + version + ": " + got); }
+        }
+        expect(failures.size() == 0, "version information" + failures_text(failures));
+        for(version : _int64 = 0; version < 7; version++) {
+            expect_throws<qrcode_exception>() { qr_tables.version_bits(version); };
+        }
+    }
+}

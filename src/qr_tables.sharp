@@ -1,0 +1,315 @@
+mod qrcode;
+
+/**
+ * The numbers of ISO/IEC 18004 that an encoder looks up rather than computes: the size of a symbol, how many codewords it
+ * holds, how many of them are error correction and in how many blocks, where the alignment and finder patterns are, how many
+ * bits a character count takes, and the BCH-protected format and version information. Every function is static; versions are
+ * 1 to 40, a `correction` is one of the four levels.
+ *
+ *     qr_tables.symbol_size(1)                             // 21 modules a side
+ *     qr_tables.capacity(1, correction.medium, qr_mode.numeric)   // 34 digits fit
+ *     qr_tables.format_bits(correction.medium, 2)          // the 15 bits of format information for M and mask 2
+ *
+ * The tables are those of node-qrcode's lib/core (utils, error-correction-code, alignment-pattern, format-info, version).
+ */
+class qr_tables {
+    /** the codewords (data and error correction together) a symbol of each version holds; index 0 is unused */
+    private static codewords_count : _int64[] = new _int64[] {
+        0,
+        26, 44, 70, 100, 134, 172, 196, 242, 292, 346,
+        404, 466, 532, 581, 655, 733, 815, 901, 991, 1085,
+        1156, 1258, 1364, 1474, 1588, 1706, 1828, 1921, 2051, 2185,
+        2323, 2465, 2611, 2761, 2876, 3034, 3196, 3362, 3532, 3706
+    };
+
+    /** the number of error correction blocks, four entries a version (L, M, Q, H) */
+    private static ec_blocks_table : _int64[] = new _int64[] {
+        1, 1, 1, 1,
+        1, 1, 1, 1,
+        1, 1, 2, 2,
+        1, 2, 2, 4,
+        1, 2, 4, 4,
+        2, 4, 4, 4,
+        2, 4, 6, 5,
+        2, 4, 6, 6,
+        2, 5, 8, 8,
+        4, 5, 8, 8,
+        4, 5, 8, 11,
+        4, 8, 10, 11,
+        4, 9, 12, 16,
+        4, 9, 16, 16,
+        6, 10, 12, 18,
+        6, 10, 17, 16,
+        6, 11, 16, 19,
+        6, 13, 18, 21,
+        7, 14, 21, 25,
+        8, 16, 20, 25,
+        8, 17, 23, 25,
+        9, 17, 23, 34,
+        9, 18, 25, 30,
+        10, 20, 27, 32,
+        12, 21, 29, 35,
+        12, 23, 34, 37,
+        12, 25, 34, 40,
+        13, 26, 35, 42,
+        14, 28, 38, 45,
+        15, 29, 40, 48,
+        16, 31, 43, 51,
+        17, 33, 45, 54,
+        18, 35, 48, 57,
+        19, 37, 51, 60,
+        19, 38, 53, 63,
+        20, 40, 56, 66,
+        21, 43, 59, 70,
+        22, 45, 62, 74,
+        24, 47, 65, 77,
+        25, 49, 68, 81
+    };
+
+    /** the number of error correction codewords in the whole symbol, four entries a version (L, M, Q, H) */
+    private static ec_codewords_table : _int64[] = new _int64[] {
+        7, 10, 13, 17,
+        10, 16, 22, 28,
+        15, 26, 36, 44,
+        20, 36, 52, 64,
+        26, 48, 72, 88,
+        36, 64, 96, 112,
+        40, 72, 108, 130,
+        48, 88, 132, 156,
+        60, 110, 160, 192,
+        72, 130, 192, 224,
+        80, 150, 224, 264,
+        96, 176, 260, 308,
+        104, 198, 288, 352,
+        120, 216, 320, 384,
+        132, 240, 360, 432,
+        144, 280, 408, 480,
+        168, 308, 448, 532,
+        180, 338, 504, 588,
+        196, 364, 546, 650,
+        224, 416, 600, 700,
+        224, 442, 644, 750,
+        252, 476, 690, 816,
+        270, 504, 750, 900,
+        300, 560, 810, 960,
+        312, 588, 870, 1050,
+        336, 644, 952, 1110,
+        360, 700, 1020, 1200,
+        390, 728, 1050, 1260,
+        420, 784, 1140, 1350,
+        450, 812, 1200, 1440,
+        480, 868, 1290, 1530,
+        510, 924, 1350, 1620,
+        540, 980, 1440, 1710,
+        570, 1036, 1530, 1800,
+        570, 1064, 1590, 1890,
+        600, 1120, 1680, 1980,
+        630, 1204, 1770, 2100,
+        660, 1260, 1860, 2220,
+        720, 1316, 1950, 2310,
+        750, 1372, 2040, 2430
+    };
+
+    /** the generator polynomial of the (15, 5) BCH code of the format information: x^10 + x^8 + x^5 + x^4 + x^2 + x + 1 */
+    private static const g15 : _int64 = 0x537;
+    /** XORed into the format information so that no level and mask give fifteen zeros */
+    private static const g15_mask : _int64 = 0x5412;
+    /** the generator polynomial of the (18, 6) Golay code of the version information */
+    private static const g18 : _int64 = 0x1F25;
+
+    /** is `version` one of 1 to 40? */
+    static def is_version(version: _int64) : bool {
+        return version >= 1 && version <= 40;
+    }
+
+    /** throws qrcode_exception unless `version` is 1 to 40 */
+    static def check_version(version: _int64) {
+        if(!is_version(version)) { throw new qrcode_exception("the version is 1 to 40, not " + version); }
+    }
+
+    /** the modules along a side of a symbol of `version`: 21 for version 1, 4 more for each version after it */
+    static def symbol_size(version: _int64) : _int64 {
+        check_version(version);
+        return version * 4 + 17;
+    }
+
+    /** every codeword of a symbol of `version`, data and error correction together */
+    static def total_codewords(version: _int64) : _int64 {
+        check_version(version);
+        return codewords_count[version];
+    }
+
+    /** the column of the four-a-version tables for a level: the order L, M, Q, H */
+    private static def column_of(level: correction) : _int64 {
+        when(level) {
+            correction.low -> { return 0; }
+            correction.medium -> { return 1; }
+            correction.quartile -> { return 2; }
+        }
+        return 3;
+    }
+
+    /** how many error correction blocks a symbol of `version` at `level` is split into */
+    static def ec_blocks(version: _int64, level: correction) : _int64 {
+        check_version(version);
+        return ec_blocks_table[(version - 1) * 4 + column_of(level)];
+    }
+
+    /** how many codewords of a symbol of `version` at `level` are error correction */
+    static def ec_codewords(version: _int64, level: correction) : _int64 {
+        check_version(version);
+        return ec_codewords_table[(version - 1) * 4 + column_of(level)];
+    }
+
+    /** the bits of the character count indicator of `mode` in a symbol of `version` */
+    static def char_count_bits(mode: qr_mode, version: _int64) : _int64 {
+        check_version(version);
+        range : _int64 = version < 10 ? 0 : (version < 27 ? 1 : 2);
+        when(mode) {
+            qr_mode.numeric -> { return range == 0 ? 10 : (range == 1 ? 12 : 14); }
+            qr_mode.alphanumeric -> { return range == 0 ? 9 : (range == 1 ? 11 : 13); }
+            qr_mode.kanji -> { return range == 0 ? 8 : (range == 1 ? 10 : 12); }
+        }
+        return range == 0 ? 8 : 16;
+    }
+
+    /** the data bits a symbol of `version` at `level` holds, before any mode indicator */
+    static def data_bits(version: _int64, level: correction) : _int64 {
+        return (total_codewords(version) - ec_codewords(version, level)) * 8;
+    }
+
+    /**
+     * how many characters of `mode` a symbol of `version` at `level` holds in one segment (digits for numeric, characters for
+     * alphanumeric and kanji, bytes for byte mode)
+     */
+    static def capacity(version: _int64, level: correction, mode: qr_mode) : _int64 {
+        usable : _int64 = data_bits(version, level) - (char_count_bits(mode, version) + 4);
+        when(mode) {
+            qr_mode.numeric -> { return usable * 3 / 10; }
+            qr_mode.alphanumeric -> { return usable * 2 / 11; }
+            qr_mode.kanji -> { return usable / 13; }
+        }
+        return usable / 8;
+    }
+
+    /**
+     * The row and column coordinates of the centres of the alignment patterns of `version` (the same list serves both axes):
+     * nothing for version 1, [6, 18] for version 2, up to seven values for version 40. The first is always 6, the last
+     * always size - 7, and the ones between are evenly spaced (rounded up to an even step).
+     */
+    static def alignment_coords(version: _int64) : _int64[] {
+        check_version(version);
+        if(version == 1) { return new _int64[0]; }
+        count : _int64 = version / 7 + 2;
+        size : _int64 = symbol_size(version);
+        intervals : _int64 = 0;
+        if(size == 145) {
+            intervals = 26;
+        } else {
+            over : _int64 = 2 * count - 2;
+            intervals = ((size - 13 + over - 1) / over) * 2;
+        }
+        positions := new _int64[count];
+        positions[count - 1] = size - 7;
+        for(i : _int64 = count - 2; i >= 1; i--) {
+            positions[i] = positions[i + 1] - intervals;
+        }
+        positions[0] = 6;
+        return positions;
+    }
+
+    /**
+     * the centres (row, column) of every alignment pattern of `version`, flat in one array two numbers a pattern; the three
+     * places under the finder patterns are left out
+     */
+    static def alignment_positions(version: _int64) : _int64[] {
+        coords := alignment_coords(version);
+        n : _int64 = sizeof(coords);
+        if(n == 0) { return new _int64[0]; }
+        result := new _int64[(n * n - 3) * 2];
+        at : _int64 = 0;
+        for(i : _int64 = 0; i < n; i++) {
+            for(j : _int64 = 0; j < n; j++) {
+                if((i == 0 && j == 0) || (i == 0 && j == n - 1) || (i == n - 1 && j == 0)) { continue; }
+                result[at] = coords[i];
+                result[at + 1] = coords[j];
+                at += 2;
+            }
+        }
+        return result;
+    }
+
+    /** the top left corners (row, column) of the three finder patterns of `version`, flat: top left, top right, bottom left */
+    static def finder_positions(version: _int64) : _int64[] {
+        size : _int64 = symbol_size(version);
+        return new _int64[] { 0, 0, 0, size - 7, size - 7, 0 };
+    }
+
+    /** the position of the highest set bit of `n`, counted from 1 (0 for 0): the degree of a polynomial plus one */
+    static def bch_digit(n: _int64) : _int64 {
+        digit : _int64 = 0;
+        value : _int64 = n;
+        while(value != 0) {
+            digit++;
+            value = value >> 1;
+        }
+        return digit;
+    }
+
+    /** the remainder of `data` shifted up by the degree of `generator`, divided by it over GF(2) */
+    private static def bch_remainder(data: _int64, generator: _int64, shift: _int64) : _int64 {
+        d : _int64 = data << shift;
+        g_digit : _int64 = bch_digit(generator);
+        while(bch_digit(d) - g_digit >= 0) {
+            d = d ^ (generator << (bch_digit(d) - g_digit));
+        }
+        return d;
+    }
+
+    /** the 15 bits of format information for `level` and `mask` (0 to 7): 5 data bits, 10 BCH bits, XORed with the fixed mask */
+    static def format_bits(level: correction, mask: _int64) : _int64 {
+        data : _int64 = (correction_bits(level) << 3) | mask;
+        return ((data << 10) | bch_remainder(data, g15, 10)) ^ g15_mask;
+    }
+
+    /** the two bits of `level` as the format information writes them: L 01, M 00, Q 11, H 10 */
+    static def correction_bits(level: correction) : _int64 {
+        when(level) {
+            correction.low -> { return 1; }
+            correction.medium -> { return 0; }
+            correction.quartile -> { return 3; }
+        }
+        return 2;
+    }
+
+    /** the 18 bits of version information for `version` (7 to 40): 6 data bits and 12 Golay bits; throws below 7 */
+    static def version_bits(version: _int64) : _int64 {
+        if(!is_version(version) || version < 7) {
+            throw new qrcode_exception("version information exists for versions 7 to 40, not " + version);
+        }
+        return (version << 12) | bch_remainder(version, g18, 12);
+    }
+
+    /**
+     * the smallest version whose symbol at `level` holds `segments` (every segment with its mode indicator and character
+     * count), or 0 when not even version 40 does; one segment is measured by the capacity of its mode, several by their bits
+     */
+    static def best_version(segments: list<qr_segment>, level: correction) : _int64 {
+        if(segments.size() == 0) { return 1; }
+        if(segments.size() == 1) {
+            one := segments.at(0);
+            for(version : _int64 = 1; version <= 40; version++) {
+                if(one.length() <= capacity(version, level, one.mode)) { return version; }
+            }
+            return 0;
+        }
+        for(version : _int64 = 1; version <= 40; version++) {
+            total : _int64 = 0;
+            foreach(segment in segments) {
+                total += 4 + char_count_bits(segment.mode, version) + segment.bits_length();
+            }
+            if(total <= data_bits(version, level)) { return version; }
+        }
+        return 0;
+    }
+}

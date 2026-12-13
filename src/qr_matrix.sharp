@@ -1,0 +1,140 @@
+mod qrcode;
+
+/**
+ * The modules of a QR code: a square of size x size cells, each dark or light. `dark(x, y)` reads one with x the column and
+ * y the row, both from 0 at the top left; `size()` is the number of modules along a side (21 for version 1, 177 for version 40).
+ *
+ *     m := qrcode.of("https://example.org").modules();
+ *     for(y : _int64 = 0; y < m.size(); y++) {
+ *         line := "";
+ *         for(x : _int64 = 0; x < m.size(); x++) { line = line + (m.dark(x, y) ? "##" : "  "); }
+ *         println(line);
+ *     }
+ *
+ * The encoder also uses it as its work surface: `put` with `reserved` marks the function patterns and the format and version
+ * information, which the mask must not touch, `xor` applies the mask. Rows and columns of those functions are (row, column),
+ * as in the standard's drawings. The matrix is `data` row after row, 1 for dark, and `reserved` beside it, as in node-qrcode's
+ * bit-matrix.js.
+ */
+class qr_matrix {
+    /** modules along a side */
+    private side : _int64;
+    /** 1 for a dark module, 0 for a light one, row after row */
+    data : _int8[];
+    /** 1 where a module is part of a function pattern or the format / version information */
+    reserved : _int8[];
+
+    /** an all-light matrix of `size` modules a side; throws for a size under 1 */
+    qr_matrix(size: _int64) {
+        if(size < 1) { throw new qrcode_exception("a matrix has at least one module a side, not " + size); }
+        self->side = size;
+        self->data = new _int8[size * size];
+        self->reserved = new _int8[size * size];
+    }
+
+    /** modules along a side */
+    def size() : _int64 {
+        return side;
+    }
+
+    /** is the module in column `x`, row `y` dark? Throws out_of_bounds_exception outside the symbol. */
+    def dark(x: _int64, y: _int64) : bool {
+        if(x < 0 || y < 0 || x >= side || y >= side) {
+            throw new out_of_bounds_exception("(" + x + ", " + y + ") is outside a symbol of " + side + " modules");
+        }
+        return data[y * side + x] != 0;
+    }
+
+    /** how many modules are dark */
+    def dark_count() : _int64 {
+        count : _int64 = 0;
+        for(i : _int64 = 0; i < sizeof(data); i++) { count += data[i]; }
+        return count;
+    }
+
+    /** make the module at (row, column) dark or light; `reserved` marks it as not to be masked */
+    def put(row: _int64, column: _int64, value: bool, mark_reserved: bool) {
+        index : _int64 = row * side + column;
+        data[index] = value ? 1 : 0;
+        if(mark_reserved) { reserved[index] = 1; }
+    }
+
+    /** the same, leaving the reservation as it is */
+    def put(row: _int64, column: _int64, value: bool) {
+        data[row * side + column] = value ? 1 : 0;
+    }
+
+    /** is the module at (row, column) dark? */
+    def dark_at(row: _int64, column: _int64) : bool {
+        return data[row * side + column] != 0;
+    }
+
+    /** the module at (row, column) as 0 or 1 */
+    def bit(row: _int64, column: _int64) : _int64 {
+        return data[row * side + column];
+    }
+
+    /** flip the module at (row, column) when `value` is true (how a mask is applied and taken off again) */
+    def xor(row: _int64, column: _int64, value: bool) {
+        if(value) {
+            index : _int64 = row * side + column;
+            data[index] = data[index] ^ 1;
+        }
+    }
+
+    /** is the module at (row, column) part of a function pattern or of the format / version information? */
+    def is_reserved(row: _int64, column: _int64) : bool {
+        return reserved[row * side + column] != 0;
+    }
+
+    /** replace every module from a flat row-after-row list of 0 and 1 (the tests use it); throws when the size differs */
+    def load(values: _int64[]) {
+        if(sizeof(values) != side * side) {
+            throw new qrcode_exception("a matrix of " + side + " modules a side takes " + (side * side) + " values, not " + sizeof(values));
+        }
+        for(i : _int64 = 0; i < sizeof(values); i++) { data[i] = values[i] != 0 ? 1 : 0; }
+    }
+
+    /** the symbol as lines of text, `dark` for a dark module and `light` for a light one (no margin) */
+    def to_lines(dark_text: string, light_text: string) : string {
+        made := new string_builder();
+        for(y : _int64 = 0; y < side; y++) {
+            if(y > 0) { made.append("\n"); }
+            for(x : _int64 = 0; x < side; x++) {
+                made.append(data[y * side + x] != 0 ? dark_text : light_text);
+            }
+        }
+        return made.build();
+    }
+}
+
+/**
+ * An encoded QR code: the choices the encoder made and the modules. `qrcode.of(text).encode()` makes one; the renderers of
+ * qrcode read it. A program needs it only to learn the version, the mask or the segments that were used.
+ *
+ *     s := qrcode.of("HELLO WORLD").encode();
+ *     s.version                            // 1
+ *     s.mask                               // 0 to 7, the pattern with the lowest penalty
+ *     s.modules.size()                     // 21
+ *     s.segments.at(0).mode                // qr_mode.alphanumeric
+ */
+class qr_symbol {
+    /** 1 to 40 */
+    version : _int64;
+    /** the error correction level that was used */
+    level : correction;
+    /** the mask pattern 0 to 7 that was applied */
+    mask : _int64;
+    /** the modules */
+    modules : qr_matrix;
+    /** the segments the text was cut into, in order */
+    segments : list<qr_segment>;
+
+    qr_symbol(version: _int64, level: correction, mask: _int64, modules: qr_matrix, segments: list<qr_segment>) {
+        self->version = version;
+        self->level = level;
+        self->mask = mask;
+        self->modules = modules;
+        self->segments = segments;
+    }
+}

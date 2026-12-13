@@ -1,0 +1,119 @@
+mod qrcode_tests_segments;
+
+import ( std.testing, qrcode )
+
+/**
+ * Mode choice and segmentation against node-qrcode's tests (regex, mode, segments): which mode holds a whole text, the raw
+ * cut into runs, the optimized segments of the test vectors (kanji mode on), and segments built by hand.
+ */
+
+/** a text of the failures of a conformance loop, or "" when it had none */
+def failures_text(failures: list<string>) : string {
+    if(failures.size() == 0) { return ""; }
+    made := new string_builder();
+    foreach(f in failures) { made.append("\n  ").append(f); }
+    return made.build();
+}
+
+/** the segments as "mode:text | mode:text" */
+def segments_text(segments: list<qr_segment>) : string {
+    made := new string_builder();
+    first : bool = true;
+    foreach(s in segments) {
+        if(!first) { made.append(" | "); }
+        first = false;
+        made.append(qr_segmenter.mode_name(s.mode)).append(":").append(s.text());
+    }
+    return made.build();
+}
+
+/** the segments the optimizer makes of `text` for version 1 */
+def optimized(text: string) : string {
+    return segments_text(qr_segmenter.optimized(text, 1));
+}
+
+tests "qrcode.segments" {
+    test "whether a whole text is numeric, alphanumeric or kanji" {
+        expect_true(qr_segmenter.is_numeric("123456"));
+        expect_false(qr_segmenter.is_numeric("a12345"));
+        expect_false(qr_segmenter.is_numeric("ABC123"));
+        expect_true(qr_segmenter.is_alphanumeric("123ABC"));
+        expect_true(qr_segmenter.is_alphanumeric("123456"));
+        expect_false(qr_segmenter.is_alphanumeric("ABCabc"));
+        expect_true(qr_segmenter.is_kanji("乂ЁЖぞβ"));
+        expect_false(qr_segmenter.is_kanji("皿a晒三A"));
+        expect_false(qr_segmenter.is_kanji("123456"));
+        expect_false(qr_segmenter.is_kanji("ABC123"));
+        expect_false(qr_segmenter.is_kanji("abcdef"));
+    }
+    test "the best mode for a whole text" {
+        texts := new string[] { "12345", "abcde", "1234a", "ABCDa", "ABCDE", "12ABC", "乂ЁЖぞβ", "ΑΒΓψωЮЯабв", "皿a晒三" };
+        wanted := new string[] { "numeric", "byte", "byte", "byte", "alphanumeric", "alphanumeric", "kanji", "kanji", "byte" };
+        failures := new list<string>();
+        for(i : _int64 = 0; i < sizeof(texts); i++) {
+            got : string = qr_segmenter.mode_name(qr_segmenter.best_mode(texts[i]));
+            if(got != wanted[i]) { failures.add(texts[i] + ": " + got + " not " + wanted[i]); }
+        }
+        expect(failures.size() == 0, "best mode" + failures_text(failures));
+    }
+    test "the mode indicators are 1, 2, 4, 8" {
+        expect(qr_segmenter.mode_bit(qr_mode.numeric)).should_be(1);
+        expect(qr_segmenter.mode_bit(qr_mode.alphanumeric)).should_be(2);
+        expect(qr_segmenter.mode_bit(qr_mode.byte)).should_be(4);
+        expect(qr_segmenter.mode_bit(qr_mode.kanji)).should_be(8);
+    }
+    test "the raw cut makes one segment per run of a class" {
+        expect(segments_text(qr_segmenter.raw_split("abcDEF123"))).should_be("byte:abc | alphanumeric:DEF | numeric:123");
+    }
+    test "the optimized segments of node-qrcode's vectors" {
+        inputs := new string[] {
+            "1A1", "a-1-b-2?", "AB123456CDF", "aABC000000-?-----a", "aABC000000A?", "a1234ABCDEF?", "12345A12345",
+            "aABCDEFGHILMNa", "Aa12345", "a1A2B3C4D5E6F4G7", "123456789QWERTYUIOPASD", "QWERTYUIOPASD123456789",
+            "ABCDEF123456a", "abcdefABCDEF", "a123456ABCDEa", "AAAAA12345678?A1A", "Aaa", "Aa12345A", "ABC\nDEF",
+            "乂ЁЖぞβ", "ΑΒΓψωЮЯабв", "皿a晒三", "皿a\n晒三"
+        };
+        wanted := new string[] {
+            "alphanumeric:1A1",
+            "byte:a-1-b-2?",
+            "alphanumeric:AB123456CDF",
+            "byte:aABC | numeric:000000 | byte:-?-----a",
+            "byte:aABC | numeric:000000 | byte:A?",
+            "byte:a | alphanumeric:1234ABCDEF | byte:?",
+            "alphanumeric:12345A12345",
+            "byte:a | alphanumeric:ABCDEFGHILMN | byte:a",
+            "byte:Aa | numeric:12345",
+            "byte:a | alphanumeric:1A2B3C4D5E6F4G7",
+            "numeric:123456789 | alphanumeric:QWERTYUIOPASD",
+            "alphanumeric:QWERTYUIOPASD | numeric:123456789",
+            "alphanumeric:ABCDEF123456 | byte:a",
+            "byte:abcdef | alphanumeric:ABCDEF",
+            "byte:a | alphanumeric:123456ABCDE | byte:a",
+            "alphanumeric:AAAAA | numeric:12345678 | byte:?A1A",
+            "byte:Aaa",
+            "byte:Aa | alphanumeric:12345A",
+            "byte:ABC\nDEF",
+            "kanji:乂ЁЖぞβ",
+            "kanji:ΑΒΓψωЮЯабв",
+            "byte:皿a | kanji:晒三",
+            "byte:皿a\n | kanji:晒三"
+        };
+        failures := new list<string>();
+        for(i : _int64 = 0; i < sizeof(inputs); i++) {
+            got : string = optimized(inputs[i]);
+            if(got != wanted[i]) { failures.add(inputs[i] + ": " + got + "   (wanted " + wanted[i] + ")"); }
+        }
+        expect(failures.size() == 0, "optimized segments" + failures_text(failures));
+    }
+    test "segments by hand: a mode that cannot hold its text is refused, byte holds everything" {
+        expect(segments_text(qrcode.of { it.bytes("abcdef"); it.numeric("12345"); }.encode().segments)).should_be("byte:abcdef | numeric:12345");
+        expect(segments_text(qrcode.of { it.text("abcdef"); it.text("12345"); }.encode().segments)).should_be("byte:abcdef | numeric:12345");
+        expect_throws<qrcode_exception>() { qrcode.of { it.numeric("ABCDE"); }; };
+        expect(segments_text(qrcode.of { it.bytes("12345"); }.encode().segments)).should_be("byte:12345");
+        expect(segments_text(qrcode.of { it.kanji("０１２３"); }.encode().segments)).should_be("kanji:０１２３");
+    }
+    test "a text of mixed modes by hand encodes" {
+        s := qrcode.of { it.alphanumeric("ABCDEFG"); it.text("abcdefg"); it.kanji("晒三"); it.numeric("0123456"); }.encode();
+        expect(s.segments.size()).should_be(4);
+        expect(segments_text(s.segments)).should_be("alphanumeric:ABCDEFG | byte:abcdefg | kanji:晒三 | numeric:0123456");
+    }
+}

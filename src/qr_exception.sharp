@@ -1,0 +1,46 @@
+mod qrcode;
+
+/**
+ * Thrown by the QR code classes for what cannot be encoded: text that does not fit a symbol (even version 40 at the chosen
+ * correction level), a forced version too small for the text, a character that is not Shift JIS in a kanji segment, a mode
+ * that cannot hold its text, a version or mask outside its range. It is an illegal_argument_exception.
+ *
+ *     try { qrcode.of(long_text).version(1).modules(); }
+ *     catch(e: qrcode_exception) { println(e.get_message()); }      // the chosen version cannot hold this text: version 4 is needed
+ */
+class qrcode_exception base illegal_argument_exception {
+    public qrcode_exception(message: string) -> base(message) {
+    }
+}
+
+/**
+ * The four error correction levels of a QR code: how much of the symbol may be damaged and still read. More correction means a
+ * larger symbol for the same text. The values are the two bits the format information writes for each level.
+ *
+ *     low         about 7 % of the codewords can be restored
+ *     medium      about 15 % (what qrcode uses unless told otherwise)
+ *     quartile    about 25 %
+ *     high        about 30 %
+ */
+enum correction {
+    low = 1,
+    medium = 0,
+    quartile = 3,
+    high = 2
+};
+
+/**
+ * The four ways a segment of a QR code encodes its characters (ISO 18004, 7.4). The encoder picks them itself; a program
+ * names one only when it builds segments by hand (`qrcode.of { it.numeric("0123") }`). The values are the mode indicators.
+ *
+ *     numeric         digits 0-9: three digits in 10 bits
+ *     alphanumeric    digits, A-Z and the nine signs " $%*+-./:": two characters in 11 bits
+ *     byte            any text, as its UTF-8 bytes: 8 bits a byte
+ *     kanji           characters of JIS X 0208 (as Shift JIS): 13 bits a character
+ */
+enum qr_mode {
+    numeric = 1,
+    alphanumeric = 2,
+    byte = 4,
+    kanji = 8
+};

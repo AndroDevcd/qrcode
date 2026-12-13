@@ -1,0 +1,236 @@
+mod qrcode;
+
+import ( std.io, std.image )
+
+/**
+ * The renderers: an encoded symbol as SVG, as text for a terminal in three forms, and as a picture. `qrcode` calls them with
+ * its settings; they can be called directly with a qr_symbol.
+ *
+ *     s := qrcode.of("sample text").encode();
+ *     qr_render.svg(s, 4, 0x000000FF, 0xFFFFFFFF, 0)      // margin 4 modules, black on white, no width attribute
+ *     qr_render.text(s, 4, false)                          // half-block characters, two rows of modules a line
+ *     qr_render.terminal(s)                                 // ANSI colours, two spaces a module
+ *     qr_render.terminal_small(s, false)                    // ANSI colours and half blocks
+ *     qr_render.picture(s, 4, 8, 0, 0x000000FF, 0xFFFFFFFF)   // a std.image picture, 8 pixels a module
+ *
+ * Colours are 0xRRGGBBAA as std.image writes them (image.rgba). The output is byte for byte node-qrcode's (its svg-tag,
+ * utf8, terminal and terminal-small renderers); the picture is laid out as its png renderer lays out its pixels.
+ */
+class qr_render {
+    /** the escape character that starts an ANSI sequence */
+    private static esc : string = character.to_string(27);
+
+    /** the RGBA colour as the attribute `name` of an SVG element: `name="#rrggbb"`, and `name-opacity=".50"` for an alpha under 255 */
+    private static def color_attribute(name: string, color: _int64) : string {
+        hex : string = name + "=\"#" + hex2((color >> 24) & 255) + hex2((color >> 16) & 255) + hex2((color >> 8) & 255) + "\"";
+        alpha : _int64 = color & 255;
+        if(alpha < 255) {
+            // alpha / 255 to two decimals, as JavaScript's toFixed(2) rounds it, written without the leading zero
+            hundredths : _int64 = (alpha * 100 * 2 + 255) / (255 * 2);
+            text : string = "" + hundredths;
+            if(hundredths < 10) { text = "0" + text; }
+            hex = hex + " " + name + "-opacity=\"." + text + "\"";
+        }
+        return hex;
+    }
+
+    private static def hex2(value: _int64) : string {
+        digits : string = "0123456789abcdef";
+        return "" + digits.at(value / 16) + digits.at(value % 16);
+    }
+
+    /** the dark modules as one SVG path: a move to the start of each run of dark modules in a row and a horizontal line over it */
+    static def svg_path(matrix: qr_matrix, margin: _int64) : string {
+        size : _int64 = matrix.size();
+        data : _int8[] = matrix.data;
+        path := new string_builder();
+        move_by : _int64 = 0;
+        new_row : bool = false;
+        line_length : _int64 = 0;
+        for(i : _int64 = 0; i < sizeof(data); i++) {
+            column : _int64 = i % size;
+            row : _int64 = i / size;
+            if(column == 0 && !new_row) { new_row = true; }
+            if(data[i] != 0) {
+                line_length++;
+                if(!(i > 0 && column > 0 && data[i - 1] != 0)) {
+                    if(new_row) {
+                        path.append("M").append("" + (column + margin)).append(" ").append("" + (row + margin)).append(".5");
+                    } else {
+                        path.append("m").append("" + move_by).append(" 0");
+                    }
+                    move_by = 0;
+                    new_row = false;
+                }
+                if(!(column + 1 < size && data[i + 1] != 0)) {
+                    path.append("h").append("" + line_length);
+                    line_length = 0;
+                }
+            } else {
+                move_by++;
+            }
+        }
+        return path.build();
+    }
+
+    /**
+     * the symbol as an SVG document: a background rectangle in `light` (left out when its alpha is 0), the dark modules as one
+     * stroked path in `dark`, a viewBox of the symbol plus `margin` modules on each side, and width and height attributes of
+     * `width` pixels when it is above 0; ends with a line feed
+     */
+    static def svg(symbol: qr_symbol, margin: _int64, dark: _int64, light: _int64, width: _int64) : string {
+        size : _int64 = symbol.modules.size() + margin * 2;
+        made := new string_builder();
+        made.append("<svg xmlns=\"http://www.w3.org/2000/svg\" ");
+        if(width > 0) { made.append("width=\"").append("" + width).append("\" height=\"").append("" + width).append("\" "); }
+        made.append("viewBox=\"0 0 ").append("" + size).append(" ").append("" + size).append("\" shape-rendering=\"crispEdges\">");
+        if((light & 255) != 0) {
+            made.append("<path ").append(color_attribute("fill", light)).append(" d=\"M0 0h").append("" + size).append("v").append("" + size).append("H0z\"/>");
+        }
+        made.append("<path ").append(color_attribute("stroke", dark)).append(" d=\"").append(svg_path(symbol.modules, margin)).append("\"/>");
+        made.append("</svg>\n");
+        return made.build();
+    }
+
+    /** the half-block character for a module above and one below */
+    private static def block(top: bool, bottom: bool, inverted: bool) : string {
+        if(inverted) {
+            if(top && bottom) { return " "; }
+            if(top) { return "▄"; }
+            if(bottom) { return "▀"; }
+            return "█";
+        }
+        if(top && bottom) { return "█"; }
+        if(top) { return "▀"; }
+        if(bottom) { return "▄"; }
+        return " ";
+    }
+
+    /**
+     * the symbol in block characters, two rows of modules a line (█ ▀ ▄ and a space), with `margin` light modules on the
+     * left and right and margin / 2 empty lines above and below; `inverted` swaps dark and light (for a terminal with a
+     * dark background). The last line has no line feed.
+     */
+    static def text(symbol: qr_symbol, margin: _int64, inverted: bool) : string {
+        size : _int64 = symbol.modules.size();
+        light : string = block(false, false, inverted);
+        made := new string_builder();
+        margin_line := new string_builder();
+        for(i : _int64 = 0; i < size + margin * 2; i++) { margin_line.append(light); }
+        for(i : _int64 = 0; i < margin / 2; i++) { made.append(margin_line.build()).append("\n"); }
+        for(row : _int64 = 0; row < size; row += 2) {
+            for(i : _int64 = 0; i < margin; i++) { made.append(light); }
+            for(column : _int64 = 0; column < size; column++) {
+                top : bool = symbol.modules.dark_at(row, column);
+                bottom : bool = row + 1 < size && symbol.modules.dark_at(row + 1, column);
+                made.append(block(top, bottom, inverted));
+            }
+            for(i : _int64 = 0; i < margin; i++) { made.append(light); }
+            made.append("\n");
+        }
+        for(i : _int64 = 0; i < margin / 2; i++) {
+            made.append(margin_line.build());
+            if(i < margin / 2 - 1) { made.append("\n"); }
+        }
+        return made.build();
+    }
+
+    /**
+     * the symbol for a colour terminal: every module two spaces on a white or black background (ANSI escapes), one light
+     * module of margin all around, a line feed after every line
+     */
+    static def terminal(symbol: qr_symbol) : string {
+        size : _int64 = symbol.modules.size();
+        black : string = esc + "[40m  " + esc + "[0m";
+        white : string = esc + "[47m  " + esc + "[0m";
+        made := new string_builder();
+        margin_line := new string_builder();
+        for(i : _int64 = 0; i < size + 2; i++) { margin_line.append(white); }
+        made.append(margin_line.build()).append("\n");
+        for(row : _int64 = 0; row < size; row++) {
+            made.append(white);
+            for(column : _int64 = 0; column < size; column++) {
+                made.append(symbol.modules.dark_at(row, column) ? black : white);
+            }
+            made.append(white).append("\n");
+        }
+        made.append(margin_line.build()).append("\n");
+        return made.build();
+    }
+
+    /** 0 outside the symbol and its one-module margin, 1 for a light module (or the margin), 2 for a dark one */
+    private static def code_at(matrix: qr_matrix, x: _int64, y: _int64) : _int64 {
+        size : _int64 = matrix.size();
+        if(x >= size + 1 || y >= size + 1 || y < 0 - 1 || x < 0 - 1) { return 0; }
+        if(x >= size || y >= size || y < 0 || x < 0) { return 1; }
+        return matrix.dark_at(y, x) ? 2 : 1;
+    }
+
+    /**
+     * the symbol for a colour terminal in half the lines: half-block characters coloured with ANSI escapes, a white line
+     * background, one module of margin; `inverse` paints white on black. Each line ends with a reset and a line feed.
+     */
+    static def terminal_small(symbol: qr_symbol, inverse: bool) : string {
+        reset : string = esc + "[0m";
+        line_setup : string = inverse ? esc + "[40m" + esc + "[37m" : esc + "[47m" + esc + "[30m";
+        white : string = inverse ? esc + "[30m" : esc + "[37m";
+        black : string = inverse ? esc + "[37m" : esc + "[30m";
+        size : _int64 = symbol.modules.size();
+        made := new string_builder();
+        made.append(line_setup);
+        for(y : _int64 = 0 - 1; y < size + 1; y += 2) {
+            for(x : _int64 = 0 - 1; x <= size; x++) {
+                top : _int64 = code_at(symbol.modules, x, y);
+                bottom : _int64 = code_at(symbol.modules, x, y + 1);
+                if(top == 0 && bottom == 0) { made.append(reset).append(" ").append(line_setup); }
+                else if(top == 0 && bottom == 1) { made.append(reset).append(white).append("▄").append(line_setup); }
+                else if(top == 0 && bottom == 2) { made.append(reset).append(black).append("▄").append(line_setup); }
+                else if(top == 1 && bottom == 0) { made.append(reset).append(white).append("▀").append(line_setup); }
+                else if(top == 1 && bottom == 1) { made.append(" "); }
+                else if(top == 1 && bottom == 2) { made.append("▄"); }
+                else if(top == 2 && bottom == 0) { made.append(reset).append(black).append("▀").append(line_setup); }
+                else if(top == 2 && bottom == 1) { made.append("▀"); }
+                else { made.append("█"); }
+            }
+            made.append(reset).append("\n").append(line_setup);
+        }
+        made.append(reset);
+        return made.build();
+    }
+
+    /**
+     * the symbol as a picture: `scale` pixels a module and `margin` modules of `light` around it; when `width` is above 0 and
+     * at least the symbol with its margin, the picture is `width` pixels a side and the modules share it evenly (which may
+     * make them uneven in size). Colours are 0xRRGGBBAA.
+     */
+    static def picture(symbol: qr_symbol, margin: _int64, scale: _int64, width: _int64, dark: _int64, light: _int64) : image {
+        size : _int64 = symbol.modules.size();
+        modules_wide : _int64 = size + margin * 2;
+        pixels_wide : _int64 = modules_wide * scale;
+        module_size : decimal = scale;
+        if(width > 0 && width >= modules_wide) {
+            pixels_wide = width;
+            module_size = (width as decimal) / modules_wide;
+        }
+        scaled_margin : decimal = margin * module_size;
+        pixels := new _int8[pixels_wide * pixels_wide * 4];
+        for(y : _int64 = 0; y < pixels_wide; y++) {
+            for(x : _int64 = 0; x < pixels_wide; x++) {
+                color : _int64 = light;
+                if(y >= scaled_margin && x >= scaled_margin && y < pixels_wide - scaled_margin && x < pixels_wide - scaled_margin) {
+                    row : _int64 = ((y - scaled_margin) / module_size) as _int64;
+                    column : _int64 = ((x - scaled_margin) / module_size) as _int64;
+                    if(row >= size) { row = size - 1; }
+                    if(column >= size) { column = size - 1; }
+                    if(symbol.modules.dark_at(row, column)) { color = dark; }
+                }
+                at : _int64 = (y * pixels_wide + x) * 4;
+                pixels[at] = ((color >> 24) & 255) as _int8;
+                pixels[at + 1] = ((color >> 16) & 255) as _int8;
+                pixels[at + 2] = ((color >> 8) & 255) as _int8;
+                pixels[at + 3] = (color & 255) as _int8;
+            }
+        }
+        return new image(pixels_wide, pixels_wide, pixels);
+    }
+}

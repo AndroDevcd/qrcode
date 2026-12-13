@@ -1,0 +1,232 @@
+mod qrcode;
+
+import ( std.text )
+
+/**
+ * One segment of a QR code: a run of characters encoded in one mode (ISO 18004, 7.4). A numeric segment holds digits, an
+ * alphanumeric one its 45 characters, a kanji one JIS X 0208 characters, a byte one any bytes (the UTF-8 bytes of a text,
+ * usually). The encoder cuts a text into segments itself (qr_segmenter); a program makes them by hand with `qrcode.of { }`.
+ *
+ *     s := qr_segment.numeric("0123456");
+ *     s.length()                           // 7 characters
+ *     s.bits_length()                      // 24: two groups of three digits in 10 bits each, one digit in 4
+ *     s.write(buffer)                      // the bits into a qr_bit_buffer
+ *
+ * Numeric, alphanumeric and kanji segments keep their text as code points; a byte segment keeps bytes. `length()` is what
+ * the character count indicator says: characters for the first three, bytes for the last.
+ */
+class qr_segment {
+    /** how the characters are encoded */
+    mode : qr_mode;
+    /** the characters as code points (numeric, alphanumeric, kanji) */
+    points : _int64[];
+    /** the bytes (byte mode) */
+    data : _int64[];
+
+    private qr_segment(mode: qr_mode, points: _int64[], data: _int64[]) {
+        self->mode = mode;
+        self->points = points;
+        self->data = data;
+    }
+
+    /** a numeric segment of the digits of `text` (not checked here: qr_segmenter checks what it builds) */
+    static def numeric(text: string) : qr_segment {
+        return new qr_segment(qr_mode.numeric, utf8.code_points(text), new _int64[0]);
+    }
+
+    /** an alphanumeric segment of `text` */
+    static def alphanumeric(text: string) : qr_segment {
+        return new qr_segment(qr_mode.alphanumeric, utf8.code_points(text), new _int64[0]);
+    }
+
+    /** a kanji segment of the characters of `text` (each must be Shift JIS when written, see qr_sjis) */
+    static def kanji(text: string) : qr_segment {
+        return new qr_segment(qr_mode.kanji, utf8.code_points(text), new _int64[0]);
+    }
+
+    /** a byte segment of the UTF-8 bytes of `text` */
+    static def bytes(text: string) : qr_segment {
+        raw : _int8[] = utf8.bytes_of(text);
+        values := new _int64[sizeof(raw)];
+        for(i : _int64 = 0; i < sizeof(raw); i++) { values[i] = raw[i] & 0xff; }
+        return new qr_segment(qr_mode.byte, new _int64[0], values);
+    }
+
+    /** a byte segment of these bytes as they are */
+    static def of_bytes(raw: _int8[]) : qr_segment {
+        values := new _int64[sizeof(raw)];
+        for(i : _int64 = 0; i < sizeof(raw); i++) { values[i] = raw[i] & 0xff; }
+        return new qr_segment(qr_mode.byte, new _int64[0], values);
+    }
+
+    /** a segment of `mode` holding `text` (bytes for byte mode, code points otherwise) */
+    static def of(mode: qr_mode, text: string) : qr_segment {
+        when(mode) {
+            qr_mode.numeric -> { return numeric(text); }
+            qr_mode.alphanumeric -> { return alphanumeric(text); }
+            qr_mode.kanji -> { return kanji(text); }
+        }
+        return bytes(text);
+    }
+
+    /** what the character count indicator says: characters, or bytes for byte mode */
+    def length() : _int64 {
+        if(mode == qr_mode.byte) { return sizeof(data); }
+        return sizeof(points);
+    }
+
+    /** the bits the characters take, without the mode indicator and the character count */
+    def bits_length() : _int64 {
+        return bits_of(mode, length());
+    }
+
+    /** the bits `length` characters of `mode` take */
+    static def bits_of(mode: qr_mode, length: _int64) : _int64 {
+        when(mode) {
+            qr_mode.numeric -> { return 10 * (length / 3) + (length % 3 == 0 ? 0 : (length % 3) * 3 + 1); }
+            qr_mode.alphanumeric -> { return 11 * (length / 2) + 6 * (length % 2); }
+            qr_mode.kanji -> { return 13 * length; }
+        }
+        return 8 * length;
+    }
+
+    /** the text of the segment (bytes read as UTF-8) */
+    def text() : string {
+        if(mode == qr_mode.byte) {
+            raw := new _int8[sizeof(data)];
+            for(i : _int64 = 0; i < sizeof(data); i++) { raw[i] = data[i] as _int8; }
+            return new string(raw);
+        }
+        return utf8.from_code_points(points);
+    }
+
+    /** the segment's characters as bits into `buffer`, the way its mode writes them */
+    def write(buffer: qr_bit_buffer) {
+        when(mode) {
+            qr_mode.numeric -> { write_numeric(buffer); }
+            qr_mode.alphanumeric -> { write_alphanumeric(buffer); }
+            qr_mode.kanji -> { write_kanji(buffer); }
+            qr_mode.byte -> { for(i : _int64 = 0; i < sizeof(data); i++) { buffer.put(data[i], 8); } }
+        }
+    }
+
+    /** groups of three digits in 10 bits; one or two left over in 4 or 7 */
+    private def write_numeric(buffer: qr_bit_buffer) {
+        n : _int64 = sizeof(points);
+        i : _int64 = 0;
+        while(i + 3 <= n) {
+            buffer.put(digits(i, 3), 10);
+            i += 3;
+        }
+        rest : _int64 = n - i;
+        if(rest > 0) { buffer.put(digits(i, rest), rest * 3 + 1); }
+    }
+
+    /** the number written by `count` digits from `from` */
+    private def digits(from: _int64, count: _int64) : _int64 {
+        value : _int64 = 0;
+        for(k : _int64 = from; k < from + count; k++) {
+            value = value * 10 + (points[k] - 48);
+        }
+        return value;
+    }
+
+    /** pairs of characters in 11 bits (first * 45 + second); a last one alone in 6 */
+    private def write_alphanumeric(buffer: qr_bit_buffer) {
+        n : _int64 = sizeof(points);
+        i : _int64 = 0;
+        while(i + 2 <= n) {
+            buffer.put(alphanumeric_value(points[i]) * 45 + alphanumeric_value(points[i + 1]), 11);
+            i += 2;
+        }
+        if(n % 2 == 1) { buffer.put(alphanumeric_value(points[i]), 6); }
+    }
+
+    /** the value 0 to 44 of an alphanumeric character, -1 for any other */
+    static def alphanumeric_value(point: _int64) : _int64 {
+        if(point >= 48 && point <= 57) { return point - 48; }
+        if(point >= 65 && point <= 90) { return point - 65 + 10; }
+        when(point) {
+            32 -> { return 36; }       // space
+            36 -> { return 37; }       // $
+            37 -> { return 38; }       // %
+            42 -> { return 39; }       // *
+            43 -> { return 40; }       // +
+            45 -> { return 41; }       // -
+            46 -> { return 42; }       // .
+            47 -> { return 43; }       // /
+            58 -> { return 44; }       // :
+        }
+        return 0 - 1;
+    }
+
+    /** each character's Shift JIS code, shifted down and packed into 13 bits; throws qrcode_exception for one that is not Shift JIS */
+    private def write_kanji(buffer: qr_bit_buffer) {
+        for(i : _int64 = 0; i < sizeof(points); i++) {
+            value : _int64 = qr_sjis.code_of(points[i]);
+            if(value >= 0x8140 && value <= 0x9FFC) {
+                value -= 0x8140;
+            } else if(value >= 0xE040 && value <= 0xEBBF) {
+                value -= 0xC140;
+            } else {
+                throw new qrcode_exception("'" + utf8.from_code_point(points[i]) + "' is not a Shift JIS character: it cannot go in a kanji segment");
+            }
+            value = ((value >> 8) & 0xff) * 0xC0 + (value & 0xff);
+            buffer.put(value, 13);
+        }
+    }
+}
+
+/**
+ * The receiver of the block of `qrcode.of { ... }`: a program that wants to choose the segments itself names each piece
+ * and its mode here, in order.
+ *
+ *     code := qrcode.of {
+ *         it.alphanumeric("ABCDEFG");
+ *         it.text("abcdefg");                 // the mode is chosen for this piece alone
+ *         it.kanji("晒三");
+ *         it.numeric("0123456");
+ *     };
+ *
+ * A piece whose mode cannot hold it (digits and letters in a numeric segment) throws qrcode_exception when the code is encoded.
+ */
+class qr_segments {
+    /** the segments in order */
+    pieces : list<qr_segment> = new list<qr_segment>();
+
+    /** a piece of digits */
+    def numeric(text: string) : self {
+        pieces.add(qr_segmenter.segment_of(text, qr_mode.numeric));
+        return self;
+    }
+
+    /** a piece of digits, capitals and the signs " $%*+-./:" */
+    def alphanumeric(text: string) : self {
+        pieces.add(qr_segmenter.segment_of(text, qr_mode.alphanumeric));
+        return self;
+    }
+
+    /** a piece of JIS X 0208 characters */
+    def kanji(text: string) : self {
+        pieces.add(qr_segmenter.segment_of(text, qr_mode.kanji));
+        return self;
+    }
+
+    /** a piece of text as its UTF-8 bytes, whatever it holds */
+    def bytes(text: string) : self {
+        pieces.add(qr_segment.bytes(text));
+        return self;
+    }
+
+    /** a piece of raw bytes */
+    def bytes(raw: _int8[]) : self {
+        pieces.add(qr_segment.of_bytes(raw));
+        return self;
+    }
+
+    /** a piece in the most compact mode that holds all of it */
+    def text(text: string) : self {
+        pieces.add(qr_segmenter.segment_of(text, qr_segmenter.best_mode(text)));
+        return self;
+    }
+}

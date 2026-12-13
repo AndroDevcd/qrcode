@@ -1,0 +1,141 @@
+mod qrcode;
+
+/**
+ * The Galois field GF(256) of QR codes: numbers 0 to 255 with addition as XOR and multiplication modulo the polynomial
+ * x^8 + x^4 + x^3 + x^2 + 1 (0x11D). Multiplication goes through a logarithm table built once: a * b = exp(log a + log b).
+ *
+ *     qr_galois.mul(2, 128)        // 29: 256 reduced by 0x11D
+ *     qr_galois.exp(qr_galois.log(7))   // 7
+ *
+ * The same tables as node-qrcode's galois-field.js. Everything is static.
+ */
+class qr_galois {
+    /** exp(i) for i = 0 to 511: doubled so that log a + log b never has to be taken modulo 255 */
+    private static exp_table : _int64[]? = null;
+    /** log(n) for n = 1 to 255 */
+    private static log_table : _int64[]? = null;
+
+    private static def build() {
+        exps := new _int64[512];
+        logs := new _int64[256];
+        x : _int64 = 1;
+        for(i : _int64 = 0; i < 255; i++) {
+            exps[i] = x;
+            logs[x] = i;
+            x = x << 1;
+            if((x & 0x100) != 0) { x = x ^ 0x11D; }
+        }
+        for(i : _int64 = 255; i < 512; i++) {
+            exps[i] = exps[i - 255];
+        }
+        exp_table = exps;
+        log_table = logs;
+    }
+
+    /** the logarithm of `n` (1 to 255) to the base of the generator 2; throws for n < 1, which has none */
+    static def log(n: _int64) : _int64 {
+        if(n < 1) { throw new qrcode_exception("log(" + n + ") does not exist in GF(256)"); }
+        if(log_table == null) { build(); }
+        return log_table!![n];
+    }
+
+    /** 2 to the power `n` (0 to 511) in the field */
+    static def exp(n: _int64) : _int64 {
+        if(exp_table == null) { build(); }
+        return exp_table!![n];
+    }
+
+    /** the product of `x` and `y` in the field; 0 when either is 0 */
+    static def mul(x: _int64, y: _int64) : _int64 {
+        if(x == 0 || y == 0) { return 0; }
+        if(exp_table == null) { build(); }
+        return exp_table!![log_table!![x] + log_table!![y]];
+    }
+}
+
+/**
+ * Polynomials over GF(256) as arrays of coefficients, the highest power first: the arithmetic of Reed-Solomon codes.
+ *
+ *     g := qr_polynomial.generator(10);                  // the generator polynomial of degree 10: 11 coefficients
+ *     r := qr_polynomial.remainder(message, g);                // the remainder of a division
+ *
+ * As node-qrcode's polynomial.js. Everything is static.
+ */
+class qr_polynomial {
+    /** the product of two polynomials */
+    static def mul(p1: _int64[], p2: _int64[]) : _int64[] {
+        result := new _int64[sizeof(p1) + sizeof(p2) - 1];
+        for(i : _int64 = 0; i < sizeof(p1); i++) {
+            for(j : _int64 = 0; j < sizeof(p2); j++) {
+                result[i + j] = result[i + j] ^ qr_galois.mul(p1[i], p2[j]);
+            }
+        }
+        return result;
+    }
+
+    /** the remainder of `dividend` divided by `divisor`; leading zeros are dropped, so the result may be shorter than the divisor's degree */
+    static def remainder(dividend: _int64[], divisor: _int64[]) : _int64[] {
+        result : _int64[] = copy_of(dividend, 0);
+        while(sizeof(result) - sizeof(divisor) >= 0) {
+            coefficient : _int64 = result[0];
+            for(i : _int64 = 0; i < sizeof(divisor); i++) {
+                result[i] = result[i] ^ qr_galois.mul(divisor[i], coefficient);
+            }
+            offset : _int64 = 0;
+            while(offset < sizeof(result) && result[offset] == 0) { offset++; }
+            result = copy_of(result, offset);
+        }
+        return result;
+    }
+
+    /** the generator polynomial of `degree`: the product of (x - 2^i) for i = 0 to degree - 1 */
+    static def generator(degree: _int64) : _int64[] {
+        poly : _int64[] = new _int64[] { 1 };
+        for(i : _int64 = 0; i < degree; i++) {
+            poly = mul(poly, new _int64[] { 1, qr_galois.exp(i) });
+        }
+        return poly;
+    }
+
+    /** the elements of `source` from `from` on, in a new array */
+    private static def copy_of(source: _int64[], from: _int64) : _int64[] {
+        result := new _int64[sizeof(source) - from];
+        for(i : _int64 = from; i < sizeof(source); i++) {
+            result[i - from] = source[i];
+        }
+        return result;
+    }
+}
+
+/**
+ * The Reed-Solomon encoder of QR codes: the error correction codewords of a block of data codewords are the remainder of the
+ * data (shifted up by the degree) divided by the generator polynomial of that degree.
+ *
+ *     encoder := new qr_reed_solomon(10);                 // 10 error correction codewords a block
+ *     ec := encoder.encode(data);                          // always exactly 10 numbers
+ *
+ * The degree is the number of error correction codewords a block gets (qr_tables.ec_codewords / qr_tables.ec_blocks).
+ */
+class qr_reed_solomon {
+    /** how many error correction codewords a block gets */
+    degree : _int64;
+    private generator_poly : _int64[];
+
+    qr_reed_solomon(degree: _int64) {
+        self->degree = degree;
+        self->generator_poly = qr_polynomial.generator(degree);
+    }
+
+    /** the `degree` error correction codewords of `data` */
+    def encode(data: _int64[]) : _int64[] {
+        padded := new _int64[sizeof(data) + degree];
+        for(i : _int64 = 0; i < sizeof(data); i++) { padded[i] = data[i]; }
+        remainder : _int64[] = qr_polynomial.remainder(padded, generator_poly);
+        result := new _int64[degree];
+        start : _int64 = degree - sizeof(remainder);
+        for(i : _int64 = 0; i < sizeof(remainder); i++) {
+            result[start + i] = remainder[i];
+        }
+        return result;
+    }
+}

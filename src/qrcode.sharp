@@ -1,0 +1,192 @@
+mod qrcode;
+
+import ( std.io, std.image )
+
+/**
+ * QR codes (ISO/IEC 18004): a text becomes a symbol, and the symbol a PNG, an SVG, text for the terminal, or its modules.
+ *
+ *     qrcode.of("https://example.org").to_png(new file("code.png"));            // medium correction, 4 modules margin, 8 px a module
+ *     qrcode.of(text).size(320).margin(2).correction(correction.high).to_png(file);   // size in pixels, margin in modules
+ *     svg := qrcode.of(text).to_svg();                                            // a string
+ *     println(qrcode.of(text).to_text());                                         // block characters for the terminal
+ *     m := qrcode.of(text).modules();                                             // the matrix: m.size(), m.dark(x, y)
+ *     qrcode.of(text).version(7).correction(correction.quartile).mask(3)          // forced choices
+ *
+ * What is chosen for you: the smallest version (1 to 40) whose symbol holds the text at the correction level, the segments
+ * that encode it in the fewest bits (numeric, alphanumeric, byte and kanji modes mixed as needed), and the mask pattern with
+ * the lowest penalty. A text that does not fit version 40 throws qrcode_exception, as does a forced version that is too small.
+ *
+ * The segments can be chosen by hand, with a block:
+ *
+ *     qrcode.of { it.alphanumeric("ABCDEFG"); it.text("abcdefg"); it.kanji("晒三"); it.numeric("0123456"); }
+ *
+ * and raw bytes go in with `qrcode.of_bytes(bytes)`. Every setting returns the qrcode, so calls chain; the settings are:
+ *
+ *     correction(level)     low, medium, quartile or high (medium)
+ *     version(n)            1 to 40 (the smallest that fits)
+ *     mask(n)               0 to 7 (the one with the lowest penalty)
+ *     margin(n)             light modules around the symbol (4; the terminal forms keep one)
+ *     scale(n)              pixels a module in the picture (8)
+ *     size(n)               the picture's width and height in pixels; overrides scale when it holds the symbol and its margin
+ *     dark(c), light(c)     the colours, 0xRRGGBBAA (black and white); an alpha of 0 for `light` leaves the SVG background out
+ *     inverted(on)          to_text() for a terminal with a light-on-dark palette
+ *
+ * The modules are node-qrcode's for the same text and settings (its tests are this package's tests); to_svg() and the text
+ * forms are its renderers byte for byte. Java's analogue is ZXing's QRCodeWriter, Go's is skip2/go-qrcode, Python's is the
+ * `qrcode` package.
+ */
+class qrcode {
+    private text_source : string = "";
+    private pieces : list<qr_segment>? = null;
+    private version_value : _int64 = 0;
+    private level_value : correction = correction.medium;
+    private mask_value : _int64 = 0 - 1;
+    private margin_value : _int64 = 4;
+    private scale_value : _int64 = 8;
+    private size_value : _int64 = 0;
+    private dark_value : _int64 = 0x000000FF;
+    private light_value : _int64 = 0xFFFFFFFF;
+    private inverted_value : bool = false;
+    private encoded : qr_symbol? = null;
+
+    private qrcode() {
+    }
+
+    /** a code for `text`; the segments are chosen when it is encoded */
+    static def of(text: string) : qrcode {
+        made := new qrcode();
+        made.text_source = text;
+        return made;
+    }
+
+    /** a code of segments chosen by hand: the block adds them to a qr_segments in order */
+    static def of(build: (qr_segments)()) : qrcode {
+        segments := new qr_segments();
+        build(segments);
+        made := new qrcode();
+        made.pieces = segments.pieces;
+        return made;
+    }
+
+    /** a code of raw bytes (one byte segment) */
+    static def of_bytes(bytes: _int8[]) : qrcode {
+        made := new qrcode();
+        pieces := new list<qr_segment>();
+        pieces.add(qr_segment.of_bytes(bytes));
+        made.pieces = pieces;
+        return made;
+    }
+
+    /** the error correction level (medium unless set) */
+    def correction(level: correction) : self {
+        level_value = level;
+        encoded = null;
+        return self;
+    }
+
+    /** force the version, 1 to 40; throws qrcode_exception outside that range, and later when the text does not fit it */
+    def version(n: _int64) : self {
+        qr_tables.check_version(n);
+        version_value = n;
+        encoded = null;
+        return self;
+    }
+
+    /** force the mask pattern, 0 to 7; throws qrcode_exception outside that range */
+    def mask(n: _int64) : self {
+        if(!qr_mask.is_pattern(n)) { throw new qrcode_exception("a mask pattern is 0 to 7, not " + n); }
+        mask_value = n;
+        encoded = null;
+        return self;
+    }
+
+    /** light modules around the symbol in the picture, the SVG and to_text() (4); a negative value throws */
+    def margin(modules: _int64) : self {
+        if(modules < 0) { throw new qrcode_exception("the margin is a number of modules, 0 or more, not " + modules); }
+        margin_value = modules;
+        return self;
+    }
+
+    /** pixels a module in the picture (8); at least 1 */
+    def scale(pixels: _int64) : self {
+        if(pixels < 1) { throw new qrcode_exception("the scale is pixels a module, 1 or more, not " + pixels); }
+        scale_value = pixels;
+        return self;
+    }
+
+    /** the picture's width and height in pixels, also written on the SVG; 0 goes back to the scale */
+    def size(pixels: _int64) : self {
+        if(pixels < 0) { throw new qrcode_exception("the size is pixels, 0 or more, not " + pixels); }
+        size_value = pixels;
+        return self;
+    }
+
+    /** the colour of the dark modules, 0xRRGGBBAA (opaque black) */
+    def dark(color: _int64) : self {
+        dark_value = color & 0xFFFFFFFF;
+        return self;
+    }
+
+    /** the colour of the light modules and the margin, 0xRRGGBBAA (opaque white); an alpha of 0 leaves the SVG background out */
+    def light(color: _int64) : self {
+        light_value = color & 0xFFFFFFFF;
+        return self;
+    }
+
+    /** to_text() with dark and light swapped, for a terminal that shows light text on a dark background */
+    def inverted(on: bool) : self {
+        inverted_value = on;
+        return self;
+    }
+
+    /** the encoded symbol: version, mask, segments and modules. Encodes once; a change of correction, version or mask encodes again. */
+    def encode() : qr_symbol {
+        with(encoded) as done { return done; }
+        made : qr_symbol = pieces == null
+            ? qr_encoder.encode_text(text_source, version_value, level_value, mask_value)
+            : qr_encoder.encode(pieces!!, version_value, level_value, mask_value);
+        encoded = made;
+        return made;
+    }
+
+    /** the modules: `size()` a side, `dark(x, y)` */
+    def modules() : qr_matrix {
+        return encode().modules;
+    }
+
+    /** the symbol as an SVG document (see qr_render.svg) */
+    def to_svg() : string {
+        return qr_render.svg(encode(), margin_value, dark_value, light_value, size_value);
+    }
+
+    /** the symbol in block characters, two rows of modules a line, for the terminal (see qr_render.text) */
+    def to_text() : string {
+        inverted : bool = inverted_value || (dark_value >> 8) == 0xFFFFFF || (light_value >> 8) == 0;
+        return qr_render.text(encode(), margin_value, inverted);
+    }
+
+    /** the symbol for a colour terminal, two spaces a module on ANSI backgrounds (see qr_render.terminal) */
+    def to_terminal() : string {
+        return qr_render.terminal(encode());
+    }
+
+    /** the symbol for a colour terminal in half the lines, ANSI colours and half blocks (see qr_render.terminal_small) */
+    def to_terminal_small() : string {
+        return qr_render.terminal_small(encode(), inverted_value);
+    }
+
+    /** the symbol as a std.image picture, to draw on or to save in another format */
+    def to_image() : image {
+        return qr_render.picture(encode(), margin_value, scale_value, size_value, dark_value, light_value);
+    }
+
+    /** the symbol as the bytes of a PNG file (written by std.image, which needs the VM's native library) */
+    def to_png() : _int8[] {
+        return to_image().to_png();
+    }
+
+    /** write the symbol as a PNG file */
+    def to_png(target: file) {
+        target.write_bytes(to_png());
+    }
+}
