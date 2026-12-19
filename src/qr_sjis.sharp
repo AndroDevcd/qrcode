@@ -16,7 +16,7 @@ import ( std.text )
  */
 class qr_sjis {
     /** the Shift JIS code of the first character of each run */
-    private static starts : _int64[] = new _int64[] {
+    private static starts : long[] = new long[] {
         0x8140, 0x8180, 0x818F, 0x81A6, 0x81B8, 0x81C8, 0x81DA, 0x81F0, 0x824F, 0x8260, 0x8281, 0x829F,
         0x8340, 0x8380, 0x839F, 0x83BF, 0x8440, 0x8470, 0x8480, 0x8780, 0x889F, 0x88E0, 0x8940, 0x8980,
         0x8A40, 0x8A80, 0x8B40, 0x8B80, 0x8C40, 0x8C80, 0x8D40, 0x8D80, 0x8E40, 0x8E80, 0x8F40, 0x8F80,
@@ -122,13 +122,13 @@ class qr_sjis {
     };
 
     /** code point -> Shift JIS code, built from the runs on first use */
-    private static codes : dictionary<_int64, _int64>? = null;
+    private static codes : dictionary<long, long>? = null;
 
     private static def build() {
-        made := new dictionary<_int64, _int64>();
-        for(i : _int64 = 0; i < sizeof(starts); i++) {
-            points : _int64[] = utf8.code_points(runs[i]);
-            for(j : _int64 = 0; j < sizeof(points); j++) {
+        made := new dictionary<long, long>();
+        for(i : long = 0; i < sizeof(starts); i++) {
+            points : long[] = utf8.code_points(runs[i]);
+            for(j : long = 0; j < sizeof(points); j++) {
                 if(!made.contains_key(points[j])) { made.put(points[j], starts[i] + j); }
             }
         }
@@ -136,7 +136,7 @@ class qr_sjis {
     }
 
     /** the Shift JIS code of the character `point`, or 0 when the table has none for it */
-    static def code_of(point: _int64) : _int64 {
+    static def code_of(point: long) : long {
         if(codes == null) { build(); }
         table := codes!!;
         if(!table.contains_key(point)) { return 0; }
@@ -144,7 +144,7 @@ class qr_sjis {
     }
 
     /** how many characters the table knows */
-    static def count() : _int64 {
+    static def count() : long {
         if(codes == null) { build(); }
         return codes!!.size();
     }
@@ -155,7 +155,7 @@ class qr_sjis {
      * a few arrows, stars and signs, Greek and Cyrillic (U+0391 to U+0451), and six Latin-1 signs. Not every character in
      * them has a Shift JIS code: writing one that has none throws.
      */
-    static def is_kanji(point: _int64) : bool {
+    static def is_kanji(point: long) : bool {
         if(point >= 0x3000 && point <= 0x30FF) { return true; }
         if(point >= 0xFF00 && point <= 0xFFEF) { return true; }
         if(point >= 0x4E00 && point <= 0x9FAF) { return true; }

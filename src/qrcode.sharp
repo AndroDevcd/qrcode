@@ -38,14 +38,14 @@ import ( std.io, std.image )
 class qrcode {
     private text_source : string = "";
     private pieces : list<qr_segment>? = null;
-    private version_value : _int64 = 0;
+    private version_value : long = 0;
     private level_value : correction = correction.medium;
-    private mask_value : _int64 = 0 - 1;
-    private margin_value : _int64 = 4;
-    private scale_value : _int64 = 8;
-    private size_value : _int64 = 0;
-    private dark_value : _int64 = 0x000000FF;
-    private light_value : _int64 = 0xFFFFFFFF;
+    private mask_value : long = 0 - 1;
+    private margin_value : long = 4;
+    private scale_value : long = 8;
+    private size_value : long = 0;
+    private dark_value : long = 0x000000FF;
+    private light_value : long = 0xFFFFFFFF;
     private inverted_value : bool = false;
     private encoded : qr_symbol? = null;
 
@@ -69,7 +69,7 @@ class qrcode {
     }
 
     /** a code of raw bytes (one byte segment) */
-    static def of_bytes(bytes: _int8[]) : qrcode {
+    static def of_bytes(bytes: char[]) : qrcode {
         made := new qrcode();
         pieces := new list<qr_segment>();
         pieces.add(qr_segment.of_bytes(bytes));
@@ -85,7 +85,7 @@ class qrcode {
     }
 
     /** force the version, 1 to 40; throws qrcode_exception outside that range, and later when the text does not fit it */
-    def version(n: _int64) : self {
+    def version(n: long) : self {
         qr_tables.check_version(n);
         version_value = n;
         encoded = null;
@@ -93,7 +93,7 @@ class qrcode {
     }
 
     /** force the mask pattern, 0 to 7; throws qrcode_exception outside that range */
-    def mask(n: _int64) : self {
+    def mask(n: long) : self {
         if(!qr_mask.is_pattern(n)) { throw new qrcode_exception("a mask pattern is 0 to 7, not " + n); }
         mask_value = n;
         encoded = null;
@@ -101,34 +101,34 @@ class qrcode {
     }
 
     /** light modules around the symbol in the picture, the SVG and to_text() (4); a negative value throws */
-    def margin(modules: _int64) : self {
+    def margin(modules: long) : self {
         if(modules < 0) { throw new qrcode_exception("the margin is a number of modules, 0 or more, not " + modules); }
         margin_value = modules;
         return self;
     }
 
     /** pixels a module in the picture (8); at least 1 */
-    def scale(pixels: _int64) : self {
+    def scale(pixels: long) : self {
         if(pixels < 1) { throw new qrcode_exception("the scale is pixels a module, 1 or more, not " + pixels); }
         scale_value = pixels;
         return self;
     }
 
     /** the picture's width and height in pixels, also written on the SVG; 0 goes back to the scale */
-    def size(pixels: _int64) : self {
+    def size(pixels: long) : self {
         if(pixels < 0) { throw new qrcode_exception("the size is pixels, 0 or more, not " + pixels); }
         size_value = pixels;
         return self;
     }
 
     /** the colour of the dark modules, 0xRRGGBBAA (opaque black) */
-    def dark(color: _int64) : self {
+    def dark(color: long) : self {
         dark_value = color & 0xFFFFFFFF;
         return self;
     }
 
     /** the colour of the light modules and the margin, 0xRRGGBBAA (opaque white); an alpha of 0 leaves the SVG background out */
-    def light(color: _int64) : self {
+    def light(color: long) : self {
         light_value = color & 0xFFFFFFFF;
         return self;
     }
@@ -181,7 +181,7 @@ class qrcode {
     }
 
     /** the symbol as the bytes of a PNG file (written by std.image, which needs the VM's native library) */
-    def to_png() : _int8[] {
+    def to_png() : char[] {
         return to_image().to_png();
     }
 

@@ -43,7 +43,7 @@ tests "qrcode.rendering" {
         }
         test "the path of a tiny matrix: runs of dark modules become horizontal lines" {
             m := new qr_matrix(3);
-            m.load(new _int64[] { 1, 1, 0, 0, 0, 1, 1, 0, 1 });
+            m.load(new long[] { 1, 1, 0, 0, 0, 1, 1, 0, 1 });
             expect(qr_render.svg_path(m, 0)).should_be("M0 0.5h2M2 1.5h1M0 2.5h1m1 0h1");
         }
     }
@@ -111,8 +111,8 @@ tests "qrcode.rendering" {
             expect(pic.pixel(2, 2)).should_be(0xEEEEEEFF);          // its inner ring
             modules := sample().modules();
             failures := new list<string>();
-            for(y : _int64 = 0; y < 25; y++) {
-                for(x : _int64 = 0; x < 25; x++) {
+            for(y : long = 0; y < 25; y++) {
+                for(x : long = 0; x < 25; x++) {
                     dark : bool = pic.pixel(x + 1, y + 1) == 0x112233FF;
                     if(dark != modules.dark(x, y)) { failures.add("(" + x + ", " + y + ")"); }
                 }

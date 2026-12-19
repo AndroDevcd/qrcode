@@ -21,12 +21,12 @@ class qr_render {
     private static esc : string = character.to_string(27);
 
     /** the RGBA colour as the attribute `name` of an SVG element: `name="#rrggbb"`, and `name-opacity=".50"` for an alpha under 255 */
-    private static def color_attribute(name: string, color: _int64) : string {
+    private static def color_attribute(name: string, color: long) : string {
         hex : string = name + "=\"#" + hex2((color >> 24) & 255) + hex2((color >> 16) & 255) + hex2((color >> 8) & 255) + "\"";
-        alpha : _int64 = color & 255;
+        alpha : long = color & 255;
         if(alpha < 255) {
             // alpha / 255 to two decimals, as JavaScript's toFixed(2) rounds it, written without the leading zero
-            hundredths : _int64 = (alpha * 100 * 2 + 255) / (255 * 2);
+            hundredths : long = (alpha * 100 * 2 + 255) / (255 * 2);
             text : string = "" + hundredths;
             if(hundredths < 10) { text = "0" + text; }
             hex = hex + " " + name + "-opacity=\"." + text + "\"";
@@ -34,22 +34,22 @@ class qr_render {
         return hex;
     }
 
-    private static def hex2(value: _int64) : string {
+    private static def hex2(value: long) : string {
         digits : string = "0123456789abcdef";
         return "" + digits.at(value / 16) + digits.at(value % 16);
     }
 
     /** the dark modules as one SVG path: a move to the start of each run of dark modules in a row and a horizontal line over it */
-    static def svg_path(matrix: qr_matrix, margin: _int64) : string {
-        size : _int64 = matrix.size();
-        data : _int8[] = matrix.data;
+    static def svg_path(matrix: qr_matrix, margin: long) : string {
+        size : long = matrix.size();
+        data : char[] = matrix.data;
         path := new string_builder();
-        move_by : _int64 = 0;
+        move_by : long = 0;
         new_row : bool = false;
-        line_length : _int64 = 0;
-        for(i : _int64 = 0; i < sizeof(data); i++) {
-            column : _int64 = i % size;
-            row : _int64 = i / size;
+        line_length : long = 0;
+        for(i : long = 0; i < sizeof(data); i++) {
+            column : long = i % size;
+            row : long = i / size;
             if(column == 0 && !new_row) { new_row = true; }
             if(data[i] != 0) {
                 line_length++;
@@ -78,8 +78,8 @@ class qr_render {
      * stroked path in `dark`, a viewBox of the symbol plus `margin` modules on each side, and width and height attributes of
      * `width` pixels when it is above 0; ends with a line feed
      */
-    static def svg(symbol: qr_symbol, margin: _int64, dark: _int64, light: _int64, width: _int64) : string {
-        size : _int64 = symbol.modules.size() + margin * 2;
+    static def svg(symbol: qr_symbol, margin: long, dark: long, light: long, width: long) : string {
+        size : long = symbol.modules.size() + margin * 2;
         made := new string_builder();
         made.append("<svg xmlns=\"http://www.w3.org/2000/svg\" ");
         if(width > 0) { made.append("width=\"").append("" + width).append("\" height=\"").append("" + width).append("\" "); }
@@ -111,24 +111,24 @@ class qr_render {
      * left and right and margin / 2 empty lines above and below; `inverted` swaps dark and light (for a terminal with a
      * dark background). The last line has no line feed.
      */
-    static def text(symbol: qr_symbol, margin: _int64, inverted: bool) : string {
-        size : _int64 = symbol.modules.size();
+    static def text(symbol: qr_symbol, margin: long, inverted: bool) : string {
+        size : long = symbol.modules.size();
         light : string = block(false, false, inverted);
         made := new string_builder();
         margin_line := new string_builder();
-        for(i : _int64 = 0; i < size + margin * 2; i++) { margin_line.append(light); }
-        for(i : _int64 = 0; i < margin / 2; i++) { made.append(margin_line.build()).append("\n"); }
-        for(row : _int64 = 0; row < size; row += 2) {
-            for(i : _int64 = 0; i < margin; i++) { made.append(light); }
-            for(column : _int64 = 0; column < size; column++) {
+        for(i : long = 0; i < size + margin * 2; i++) { margin_line.append(light); }
+        for(i : long = 0; i < margin / 2; i++) { made.append(margin_line.build()).append("\n"); }
+        for(row : long = 0; row < size; row += 2) {
+            for(i : long = 0; i < margin; i++) { made.append(light); }
+            for(column : long = 0; column < size; column++) {
                 top : bool = symbol.modules.dark_at(row, column);
                 bottom : bool = row + 1 < size && symbol.modules.dark_at(row + 1, column);
                 made.append(block(top, bottom, inverted));
             }
-            for(i : _int64 = 0; i < margin; i++) { made.append(light); }
+            for(i : long = 0; i < margin; i++) { made.append(light); }
             made.append("\n");
         }
-        for(i : _int64 = 0; i < margin / 2; i++) {
+        for(i : long = 0; i < margin / 2; i++) {
             made.append(margin_line.build());
             if(i < margin / 2 - 1) { made.append("\n"); }
         }
@@ -140,16 +140,16 @@ class qr_render {
      * module of margin all around, a line feed after every line
      */
     static def terminal(symbol: qr_symbol) : string {
-        size : _int64 = symbol.modules.size();
+        size : long = symbol.modules.size();
         black : string = esc + "[40m  " + esc + "[0m";
         white : string = esc + "[47m  " + esc + "[0m";
         made := new string_builder();
         margin_line := new string_builder();
-        for(i : _int64 = 0; i < size + 2; i++) { margin_line.append(white); }
+        for(i : long = 0; i < size + 2; i++) { margin_line.append(white); }
         made.append(margin_line.build()).append("\n");
-        for(row : _int64 = 0; row < size; row++) {
+        for(row : long = 0; row < size; row++) {
             made.append(white);
-            for(column : _int64 = 0; column < size; column++) {
+            for(column : long = 0; column < size; column++) {
                 made.append(symbol.modules.dark_at(row, column) ? black : white);
             }
             made.append(white).append("\n");
@@ -159,8 +159,8 @@ class qr_render {
     }
 
     /** 0 outside the symbol and its one-module margin, 1 for a light module (or the margin), 2 for a dark one */
-    private static def code_at(matrix: qr_matrix, x: _int64, y: _int64) : _int64 {
-        size : _int64 = matrix.size();
+    private static def code_at(matrix: qr_matrix, x: long, y: long) : long {
+        size : long = matrix.size();
         if(x >= size + 1 || y >= size + 1 || y < 0 - 1 || x < 0 - 1) { return 0; }
         if(x >= size || y >= size || y < 0 || x < 0) { return 1; }
         return matrix.dark_at(y, x) ? 2 : 1;
@@ -175,13 +175,13 @@ class qr_render {
         line_setup : string = inverse ? esc + "[40m" + esc + "[37m" : esc + "[47m" + esc + "[30m";
         white : string = inverse ? esc + "[30m" : esc + "[37m";
         black : string = inverse ? esc + "[37m" : esc + "[30m";
-        size : _int64 = symbol.modules.size();
+        size : long = symbol.modules.size();
         made := new string_builder();
         made.append(line_setup);
-        for(y : _int64 = 0 - 1; y < size + 1; y += 2) {
-            for(x : _int64 = 0 - 1; x <= size; x++) {
-                top : _int64 = code_at(symbol.modules, x, y);
-                bottom : _int64 = code_at(symbol.modules, x, y + 1);
+        for(y : long = 0 - 1; y < size + 1; y += 2) {
+            for(x : long = 0 - 1; x <= size; x++) {
+                top : long = code_at(symbol.modules, x, y);
+                bottom : long = code_at(symbol.modules, x, y + 1);
                 if(top == 0 && bottom == 0) { made.append(reset).append(" ").append(line_setup); }
                 else if(top == 0 && bottom == 1) { made.append(reset).append(white).append("▄").append(line_setup); }
                 else if(top == 0 && bottom == 2) { made.append(reset).append(black).append("▄").append(line_setup); }
@@ -203,32 +203,32 @@ class qr_render {
      * at least the symbol with its margin, the picture is `width` pixels a side and the modules share it evenly (which may
      * make them uneven in size). Colours are 0xRRGGBBAA.
      */
-    static def picture(symbol: qr_symbol, margin: _int64, scale: _int64, width: _int64, dark: _int64, light: _int64) : image {
-        size : _int64 = symbol.modules.size();
-        modules_wide : _int64 = size + margin * 2;
-        pixels_wide : _int64 = modules_wide * scale;
-        module_size : decimal = scale;
+    static def picture(symbol: qr_symbol, margin: long, scale: long, width: long, dark: long, light: long) : image {
+        size : long = symbol.modules.size();
+        modules_wide : long = size + margin * 2;
+        pixels_wide : long = modules_wide * scale;
+        module_size : double = scale;
         if(width > 0 && width >= modules_wide) {
             pixels_wide = width;
-            module_size = (width as decimal) / modules_wide;
+            module_size = (width as double) / modules_wide;
         }
-        scaled_margin : decimal = margin * module_size;
-        pixels := new _int8[pixels_wide * pixels_wide * 4];
-        for(y : _int64 = 0; y < pixels_wide; y++) {
-            for(x : _int64 = 0; x < pixels_wide; x++) {
-                color : _int64 = light;
+        scaled_margin : double = margin * module_size;
+        pixels := new char[pixels_wide * pixels_wide * 4];
+        for(y : long = 0; y < pixels_wide; y++) {
+            for(x : long = 0; x < pixels_wide; x++) {
+                color : long = light;
                 if(y >= scaled_margin && x >= scaled_margin && y < pixels_wide - scaled_margin && x < pixels_wide - scaled_margin) {
-                    row : _int64 = ((y - scaled_margin) / module_size) as _int64;
-                    column : _int64 = ((x - scaled_margin) / module_size) as _int64;
+                    row : long = ((y - scaled_margin) / module_size) as long;
+                    column : long = ((x - scaled_margin) / module_size) as long;
                     if(row >= size) { row = size - 1; }
                     if(column >= size) { column = size - 1; }
                     if(symbol.modules.dark_at(row, column)) { color = dark; }
                 }
-                at : _int64 = (y * pixels_wide + x) * 4;
-                pixels[at] = ((color >> 24) & 255) as _int8;
-                pixels[at + 1] = ((color >> 16) & 255) as _int8;
-                pixels[at + 2] = ((color >> 8) & 255) as _int8;
-                pixels[at + 3] = (color & 255) as _int8;
+                at : long = (y * pixels_wide + x) * 4;
+                pixels[at] = ((color >> 24) & 255) as char;
+                pixels[at + 1] = ((color >> 16) & 255) as char;
+                pixels[at + 2] = ((color >> 8) & 255) as char;
+                pixels[at + 3] = (color & 255) as char;
             }
         }
         return new image(pixels_wide, pixels_wide, pixels);

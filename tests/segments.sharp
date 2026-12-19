@@ -50,7 +50,7 @@ tests "qrcode.segments" {
         texts := new string[] { "12345", "abcde", "1234a", "ABCDa", "ABCDE", "12ABC", "乂ЁЖぞβ", "ΑΒΓψωЮЯабв", "皿a晒三" };
         wanted := new string[] { "numeric", "byte", "byte", "byte", "alphanumeric", "alphanumeric", "kanji", "kanji", "byte" };
         failures := new list<string>();
-        for(i : _int64 = 0; i < sizeof(texts); i++) {
+        for(i : long = 0; i < sizeof(texts); i++) {
             got : string = qr_segmenter.mode_name(qr_segmenter.best_mode(texts[i]));
             if(got != wanted[i]) { failures.add(texts[i] + ": " + got + " not " + wanted[i]); }
         }
@@ -59,7 +59,7 @@ tests "qrcode.segments" {
     test "the mode indicators are 1, 2, 4, 8" {
         expect(qr_segmenter.mode_bit(qr_mode.numeric)).should_be(1);
         expect(qr_segmenter.mode_bit(qr_mode.alphanumeric)).should_be(2);
-        expect(qr_segmenter.mode_bit(qr_mode.byte)).should_be(4);
+        expect(qr_segmenter.mode_bit(qr_mode.bytes)).should_be(4);
         expect(qr_segmenter.mode_bit(qr_mode.kanji)).should_be(8);
     }
     test "the raw cut makes one segment per run of a class" {
@@ -98,7 +98,7 @@ tests "qrcode.segments" {
             "byte:皿a\n | kanji:晒三"
         };
         failures := new list<string>();
-        for(i : _int64 = 0; i < sizeof(inputs); i++) {
+        for(i : long = 0; i < sizeof(inputs); i++) {
             got : string = optimized(inputs[i]);
             if(got != wanted[i]) { failures.add(inputs[i] + ": " + got + "   (wanted " + wanted[i] + ")"); }
         }

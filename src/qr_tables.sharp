@@ -14,7 +14,7 @@ mod qrcode;
  */
 class qr_tables {
     /** the codewords (data and error correction together) a symbol of each version holds; index 0 is unused */
-    private static codewords_count : _int64[] = new _int64[] {
+    private static codewords_count : long[] = new long[] {
         0,
         26, 44, 70, 100, 134, 172, 196, 242, 292, 346,
         404, 466, 532, 581, 655, 733, 815, 901, 991, 1085,
@@ -23,7 +23,7 @@ class qr_tables {
     };
 
     /** the number of error correction blocks, four entries a version (L, M, Q, H) */
-    private static ec_blocks_table : _int64[] = new _int64[] {
+    private static ec_blocks_table : long[] = new long[] {
         1, 1, 1, 1,
         1, 1, 1, 1,
         1, 1, 2, 2,
@@ -67,7 +67,7 @@ class qr_tables {
     };
 
     /** the number of error correction codewords in the whole symbol, four entries a version (L, M, Q, H) */
-    private static ec_codewords_table : _int64[] = new _int64[] {
+    private static ec_codewords_table : long[] = new long[] {
         7, 10, 13, 17,
         10, 16, 22, 28,
         15, 26, 36, 44,
@@ -111,36 +111,36 @@ class qr_tables {
     };
 
     /** the generator polynomial of the (15, 5) BCH code of the format information: x^10 + x^8 + x^5 + x^4 + x^2 + x + 1 */
-    private static const g15 : _int64 = 0x537;
+    private static const g15 : long = 0x537;
     /** XORed into the format information so that no level and mask give fifteen zeros */
-    private static const g15_mask : _int64 = 0x5412;
+    private static const g15_mask : long = 0x5412;
     /** the generator polynomial of the (18, 6) Golay code of the version information */
-    private static const g18 : _int64 = 0x1F25;
+    private static const g18 : long = 0x1F25;
 
     /** is `version` one of 1 to 40? */
-    static def is_version(version: _int64) : bool {
+    static def is_version(version: long) : bool {
         return version >= 1 && version <= 40;
     }
 
     /** throws qrcode_exception unless `version` is 1 to 40 */
-    static def check_version(version: _int64) {
+    static def check_version(version: long) {
         if(!is_version(version)) { throw new qrcode_exception("the version is 1 to 40, not " + version); }
     }
 
     /** the modules along a side of a symbol of `version`: 21 for version 1, 4 more for each version after it */
-    static def symbol_size(version: _int64) : _int64 {
+    static def symbol_size(version: long) : long {
         check_version(version);
         return version * 4 + 17;
     }
 
     /** every codeword of a symbol of `version`, data and error correction together */
-    static def total_codewords(version: _int64) : _int64 {
+    static def total_codewords(version: long) : long {
         check_version(version);
         return codewords_count[version];
     }
 
     /** the column of the four-a-version tables for a level: the order L, M, Q, H */
-    private static def column_of(level: correction) : _int64 {
+    private static def column_of(level: correction) : long {
         when(level) {
             correction.low -> { return 0; }
             correction.medium -> { return 1; }
@@ -150,21 +150,21 @@ class qr_tables {
     }
 
     /** how many error correction blocks a symbol of `version` at `level` is split into */
-    static def ec_blocks(version: _int64, level: correction) : _int64 {
+    static def ec_blocks(version: long, level: correction) : long {
         check_version(version);
         return ec_blocks_table[(version - 1) * 4 + column_of(level)];
     }
 
     /** how many codewords of a symbol of `version` at `level` are error correction */
-    static def ec_codewords(version: _int64, level: correction) : _int64 {
+    static def ec_codewords(version: long, level: correction) : long {
         check_version(version);
         return ec_codewords_table[(version - 1) * 4 + column_of(level)];
     }
 
     /** the bits of the character count indicator of `mode` in a symbol of `version` */
-    static def char_count_bits(mode: qr_mode, version: _int64) : _int64 {
+    static def char_count_bits(mode: qr_mode, version: long) : long {
         check_version(version);
-        range : _int64 = version < 10 ? 0 : (version < 27 ? 1 : 2);
+        range : long = version < 10 ? 0 : (version < 27 ? 1 : 2);
         when(mode) {
             qr_mode.numeric -> { return range == 0 ? 10 : (range == 1 ? 12 : 14); }
             qr_mode.alphanumeric -> { return range == 0 ? 9 : (range == 1 ? 11 : 13); }
@@ -174,7 +174,7 @@ class qr_tables {
     }
 
     /** the data bits a symbol of `version` at `level` holds, before any mode indicator */
-    static def data_bits(version: _int64, level: correction) : _int64 {
+    static def data_bits(version: long, level: correction) : long {
         return (total_codewords(version) - ec_codewords(version, level)) * 8;
     }
 
@@ -182,8 +182,8 @@ class qr_tables {
      * how many characters of `mode` a symbol of `version` at `level` holds in one segment (digits for numeric, characters for
      * alphanumeric and kanji, bytes for byte mode)
      */
-    static def capacity(version: _int64, level: correction, mode: qr_mode) : _int64 {
-        usable : _int64 = data_bits(version, level) - (char_count_bits(mode, version) + 4);
+    static def capacity(version: long, level: correction, mode: qr_mode) : long {
+        usable : long = data_bits(version, level) - (char_count_bits(mode, version) + 4);
         when(mode) {
             qr_mode.numeric -> { return usable * 3 / 10; }
             qr_mode.alphanumeric -> { return usable * 2 / 11; }
@@ -197,21 +197,21 @@ class qr_tables {
      * nothing for version 1, [6, 18] for version 2, up to seven values for version 40. The first is always 6, the last
      * always size - 7, and the ones between are evenly spaced (rounded up to an even step).
      */
-    static def alignment_coords(version: _int64) : _int64[] {
+    static def alignment_coords(version: long) : long[] {
         check_version(version);
-        if(version == 1) { return new _int64[0]; }
-        count : _int64 = version / 7 + 2;
-        size : _int64 = symbol_size(version);
-        intervals : _int64 = 0;
+        if(version == 1) { return new long[0]; }
+        count : long = version / 7 + 2;
+        size : long = symbol_size(version);
+        intervals : long = 0;
         if(size == 145) {
             intervals = 26;
         } else {
-            over : _int64 = 2 * count - 2;
+            over : long = 2 * count - 2;
             intervals = ((size - 13 + over - 1) / over) * 2;
         }
-        positions := new _int64[count];
+        positions := new long[count];
         positions[count - 1] = size - 7;
-        for(i : _int64 = count - 2; i >= 1; i--) {
+        for(i : long = count - 2; i >= 1; i--) {
             positions[i] = positions[i + 1] - intervals;
         }
         positions[0] = 6;
@@ -222,14 +222,14 @@ class qr_tables {
      * the centres (row, column) of every alignment pattern of `version`, flat in one array two numbers a pattern; the three
      * places under the finder patterns are left out
      */
-    static def alignment_positions(version: _int64) : _int64[] {
+    static def alignment_positions(version: long) : long[] {
         coords := alignment_coords(version);
-        n : _int64 = sizeof(coords);
-        if(n == 0) { return new _int64[0]; }
-        result := new _int64[(n * n - 3) * 2];
-        at : _int64 = 0;
-        for(i : _int64 = 0; i < n; i++) {
-            for(j : _int64 = 0; j < n; j++) {
+        n : long = sizeof(coords);
+        if(n == 0) { return new long[0]; }
+        result := new long[(n * n - 3) * 2];
+        at : long = 0;
+        for(i : long = 0; i < n; i++) {
+            for(j : long = 0; j < n; j++) {
                 if((i == 0 && j == 0) || (i == 0 && j == n - 1) || (i == n - 1 && j == 0)) { continue; }
                 result[at] = coords[i];
                 result[at + 1] = coords[j];
@@ -240,15 +240,15 @@ class qr_tables {
     }
 
     /** the top left corners (row, column) of the three finder patterns of `version`, flat: top left, top right, bottom left */
-    static def finder_positions(version: _int64) : _int64[] {
-        size : _int64 = symbol_size(version);
-        return new _int64[] { 0, 0, 0, size - 7, size - 7, 0 };
+    static def finder_positions(version: long) : long[] {
+        size : long = symbol_size(version);
+        return new long[] { 0, 0, 0, size - 7, size - 7, 0 };
     }
 
     /** the position of the highest set bit of `n`, counted from 1 (0 for 0): the degree of a polynomial plus one */
-    static def bch_digit(n: _int64) : _int64 {
-        digit : _int64 = 0;
-        value : _int64 = n;
+    static def bch_digit(n: long) : long {
+        digit : long = 0;
+        value : long = n;
         while(value != 0) {
             digit++;
             value = value >> 1;
@@ -257,9 +257,9 @@ class qr_tables {
     }
 
     /** the remainder of `data` shifted up by the degree of `generator`, divided by it over GF(2) */
-    private static def bch_remainder(data: _int64, generator: _int64, shift: _int64) : _int64 {
-        d : _int64 = data << shift;
-        g_digit : _int64 = bch_digit(generator);
+    private static def bch_remainder(data: long, generator: long, shift: long) : long {
+        d : long = data << shift;
+        g_digit : long = bch_digit(generator);
         while(bch_digit(d) - g_digit >= 0) {
             d = d ^ (generator << (bch_digit(d) - g_digit));
         }
@@ -267,13 +267,13 @@ class qr_tables {
     }
 
     /** the 15 bits of format information for `level` and `mask` (0 to 7): 5 data bits, 10 BCH bits, XORed with the fixed mask */
-    static def format_bits(level: correction, mask: _int64) : _int64 {
-        data : _int64 = (correction_bits(level) << 3) | mask;
+    static def format_bits(level: correction, mask: long) : long {
+        data : long = (correction_bits(level) << 3) | mask;
         return ((data << 10) | bch_remainder(data, g15, 10)) ^ g15_mask;
     }
 
     /** the two bits of `level` as the format information writes them: L 01, M 00, Q 11, H 10 */
-    static def correction_bits(level: correction) : _int64 {
+    static def correction_bits(level: correction) : long {
         when(level) {
             correction.low -> { return 1; }
             correction.medium -> { return 0; }
@@ -283,7 +283,7 @@ class qr_tables {
     }
 
     /** the 18 bits of version information for `version` (7 to 40): 6 data bits and 12 Golay bits; throws below 7 */
-    static def version_bits(version: _int64) : _int64 {
+    static def version_bits(version: long) : long {
         if(!is_version(version) || version < 7) {
             throw new qrcode_exception("version information exists for versions 7 to 40, not " + version);
         }
@@ -294,17 +294,17 @@ class qr_tables {
      * the smallest version whose symbol at `level` holds `segments` (every segment with its mode indicator and character
      * count), or 0 when not even version 40 does; one segment is measured by the capacity of its mode, several by their bits
      */
-    static def best_version(segments: list<qr_segment>, level: correction) : _int64 {
+    static def best_version(segments: list<qr_segment>, level: correction) : long {
         if(segments.size() == 0) { return 1; }
         if(segments.size() == 1) {
             one := segments.at(0);
-            for(version : _int64 = 1; version <= 40; version++) {
+            for(version : long = 1; version <= 40; version++) {
                 if(one.length() <= capacity(version, level, one.mode)) { return version; }
             }
             return 0;
         }
-        for(version : _int64 = 1; version <= 40; version++) {
-            total : _int64 = 0;
+        for(version : long = 1; version <= 40; version++) {
+            total : long = 0;
             foreach(segment in segments) {
                 total += 4 + char_count_bits(segment.mode, version) + segment.bits_length();
             }

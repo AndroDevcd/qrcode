@@ -16,18 +16,18 @@ mod qrcode;
  * is node-qrcode's mask-pattern.js, so the chosen masks are the same. Everything is static.
  */
 class qr_mask {
-    static const n1 : _int64 = 3;
-    static const n2 : _int64 = 3;
-    static const n3 : _int64 = 40;
-    static const n4 : _int64 = 10;
+    static const n1 : long = 3;
+    static const n2 : long = 3;
+    static const n3 : long = 40;
+    static const n4 : long = 10;
 
     /** is `pattern` one of 0 to 7? */
-    static def is_pattern(pattern: _int64) : bool {
+    static def is_pattern(pattern: long) : bool {
         return pattern >= 0 && pattern <= 7;
     }
 
     /** does `pattern` cover the module at (row, column)? Throws qrcode_exception for a pattern outside 0 to 7. */
-    static def at(pattern: _int64, row: _int64, column: _int64) : bool {
+    static def at(pattern: long, row: long, column: long) : bool {
         when(pattern) {
             0 -> { return (row + column) % 2 == 0; }
             1 -> { return row % 2 == 0; }
@@ -42,11 +42,11 @@ class qr_mask {
     }
 
     /** flip every unreserved module `pattern` covers; applying the same pattern again undoes it */
-    static def apply(pattern: _int64, matrix: qr_matrix) {
+    static def apply(pattern: long, matrix: qr_matrix) {
         if(!is_pattern(pattern)) { throw new qrcode_exception("a mask pattern is 0 to 7, not " + pattern); }
-        size : _int64 = matrix.size();
-        for(column : _int64 = 0; column < size; column++) {
-            for(row : _int64 = 0; row < size; row++) {
+        size : long = matrix.size();
+        for(column : long = 0; column < size; column++) {
+            for(row : long = 0; row < size; row++) {
                 if(matrix.is_reserved(row, column)) { continue; }
                 matrix.xor(row, column, at(pattern, row, column));
             }
@@ -54,16 +54,16 @@ class qr_mask {
     }
 
     /** rule N1: runs of five or more modules of one colour in rows and columns */
-    static def penalty_n1(matrix: qr_matrix) : _int64 {
-        size : _int64 = matrix.size();
-        points : _int64 = 0;
-        for(row : _int64 = 0; row < size; row++) {
-            same_in_row : _int64 = 0;
-            same_in_column : _int64 = 0;
-            last_in_row : _int64 = 0 - 1;
-            last_in_column : _int64 = 0 - 1;
-            for(column : _int64 = 0; column < size; column++) {
-                module : _int64 = matrix.bit(row, column);
+    static def penalty_n1(matrix: qr_matrix) : long {
+        size : long = matrix.size();
+        points : long = 0;
+        for(row : long = 0; row < size; row++) {
+            same_in_row : long = 0;
+            same_in_column : long = 0;
+            last_in_row : long = 0 - 1;
+            last_in_column : long = 0 - 1;
+            for(column : long = 0; column < size; column++) {
+                module : long = matrix.bit(row, column);
                 if(module == last_in_row) {
                     same_in_row++;
                 } else {
@@ -87,12 +87,12 @@ class qr_mask {
     }
 
     /** rule N2: 2 x 2 blocks of one colour */
-    static def penalty_n2(matrix: qr_matrix) : _int64 {
-        size : _int64 = matrix.size();
-        points : _int64 = 0;
-        for(row : _int64 = 0; row < size - 1; row++) {
-            for(column : _int64 = 0; column < size - 1; column++) {
-                sum : _int64 = matrix.bit(row, column) + matrix.bit(row, column + 1) + matrix.bit(row + 1, column) + matrix.bit(row + 1, column + 1);
+    static def penalty_n2(matrix: qr_matrix) : long {
+        size : long = matrix.size();
+        points : long = 0;
+        for(row : long = 0; row < size - 1; row++) {
+            for(column : long = 0; column < size - 1; column++) {
+                sum : long = matrix.bit(row, column) + matrix.bit(row, column + 1) + matrix.bit(row + 1, column) + matrix.bit(row + 1, column + 1);
                 if(sum == 4 || sum == 0) { points++; }
             }
         }
@@ -100,13 +100,13 @@ class qr_mask {
     }
 
     /** rule N3: the pattern dark-light-dark-dark-dark-light-dark with four light modules before or after it, in rows and columns */
-    static def penalty_n3(matrix: qr_matrix) : _int64 {
-        size : _int64 = matrix.size();
-        points : _int64 = 0;
-        for(row : _int64 = 0; row < size; row++) {
-            bits_in_row : _int64 = 0;
-            bits_in_column : _int64 = 0;
-            for(column : _int64 = 0; column < size; column++) {
+    static def penalty_n3(matrix: qr_matrix) : long {
+        size : long = matrix.size();
+        points : long = 0;
+        for(row : long = 0; row < size; row++) {
+            bits_in_row : long = 0;
+            bits_in_column : long = 0;
+            for(column : long = 0; column < size; column++) {
                 bits_in_row = ((bits_in_row << 1) & 0x7FF) | matrix.bit(row, column);
                 if(column >= 10 && (bits_in_row == 0x5D0 || bits_in_row == 0x05D)) { points++; }
                 bits_in_column = ((bits_in_column << 1) & 0x7FF) | matrix.bit(column, row);
@@ -117,18 +117,18 @@ class qr_mask {
     }
 
     /** rule N4: how far the share of dark modules is from 50 %, in steps of 5 % (rounded up) */
-    static def penalty_n4(matrix: qr_matrix) : _int64 {
-        total : _int64 = matrix.size() * matrix.size();
-        dark : _int64 = matrix.dark_count();
+    static def penalty_n4(matrix: qr_matrix) : long {
+        total : long = matrix.size() * matrix.size();
+        dark : long = matrix.dark_count();
         // ceil((dark * 100 / total) / 5) = ceil(dark * 20 / total)
-        steps : _int64 = (dark * 20 + total - 1) / total;
-        k : _int64 = steps - 10;
+        steps : long = (dark * 20 + total - 1) / total;
+        k : long = steps - 10;
         if(k < 0) { k = 0 - k; }
         return k * n4;
     }
 
     /** the four rules added up */
-    static def penalty(matrix: qr_matrix) : _int64 {
+    static def penalty(matrix: qr_matrix) : long {
         return penalty_n1(matrix) + penalty_n2(matrix) + penalty_n3(matrix) + penalty_n4(matrix);
     }
 
@@ -137,13 +137,13 @@ class qr_mask {
      * is called with it first (the encoder writes that pattern's format information), then the mask is applied, scored and
      * taken off again; the matrix is left as it was, with the format information of pattern 7.
      */
-    static def best(matrix: qr_matrix, setup: (_int64)()) : _int64 {
-        best_pattern : _int64 = 0;
-        lowest : _int64 = 0 - 1;
-        for(pattern : _int64 = 0; pattern < 8; pattern++) {
+    static def best(matrix: qr_matrix, setup: (long)()) : long {
+        best_pattern : long = 0;
+        lowest : long = 0 - 1;
+        for(pattern : long = 0; pattern < 8; pattern++) {
             setup(pattern);
             apply(pattern, matrix);
-            score : _int64 = penalty(matrix);
+            score : long = penalty(matrix);
             apply(pattern, matrix);
             if(lowest < 0 || score < lowest) {
                 lowest = score;

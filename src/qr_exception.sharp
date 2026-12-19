@@ -35,12 +35,12 @@ enum correction {
  *
  *     numeric         digits 0-9: three digits in 10 bits
  *     alphanumeric    digits, A-Z and the nine signs " $%*+-./:": two characters in 11 bits
- *     byte            any text, as its UTF-8 bytes: 8 bits a byte
+ *     bytes           any text, as its UTF-8 bytes: 8 bits a byte
  *     kanji           characters of JIS X 0208 (as Shift JIS): 13 bits a character
  */
 enum qr_mode {
     numeric = 1,
     alphanumeric = 2,
-    byte = 4,
+    bytes = 4,
     kanji = 8
 };

@@ -26,9 +26,9 @@ class google_terminal { }
 class bytes_text { }
 
 /** `count` copies of `piece` */
-def repeat(piece: string, count: _int64) : string {
+def repeat(piece: string, count: long) : string {
     made := new string_builder();
-    for(i : _int64 = 0; i < count; i++) { made.append(piece); }
+    for(i : long = 0; i < count; i++) { made.append(piece); }
     return made.build();
 }
 
@@ -49,7 +49,7 @@ tests "qrcode.symbols" {
         expect(qrcode.of("http://www.google.com").to_terminal() + "\n").should_be(google_terminal.text());
     }
     test "the text rendering of the bytes 1 2 3 4 5 at L is node-qrcode's" {
-        expect(qrcode.of_bytes(new _int8[] { 1, 2, 3, 4, 5 }).correction(correction.low).to_text()).should_be(bytes_text.text());
+        expect(qrcode.of_bytes(new char[] { 1, 2, 3, 4, 5 }).correction(correction.low).to_text()).should_be(bytes_text.text());
     }
     test "the ISO 18004 example 01234567 is a 1-M symbol of 21 modules in numeric mode" {
         s := qrcode.of("01234567").encode();
@@ -67,7 +67,7 @@ tests "qrcode.symbols" {
     test "the mask is chosen over the whole symbol, format information included, and is the same every time" {
         // python-qrcode's test expects mask 6 for "hello" at H; its penalty arithmetic (N3, N4) is not node-qrcode's, which
         // this port follows, and node-qrcode's rules pick 0 here. The google.com fixtures prove the choice against node-qrcode.
-        first : _int64 = qrcode.of("hello").correction(correction.high).encode().mask;
+        first : long = qrcode.of("hello").correction(correction.high).encode().mask;
         expect(first).should_be(0);
         expect(qrcode.of("hello").correction(correction.high).encode().mask).should_be(first);
     }
@@ -87,7 +87,7 @@ tests "qrcode.symbols" {
     }
     test "every mask 0 to 7 can be forced" {
         failures := new list<string>();
-        for(mask : _int64 = 0; mask < 8; mask++) {
+        for(mask : long = 0; mask < 8; mask++) {
             if(qrcode.of("mask").mask(mask).encode().mask != mask) { failures.add("mask " + mask); }
         }
         expect(failures.size() == 0, "masks" + failures_text(failures));
@@ -101,9 +101,9 @@ tests "qrcode.symbols" {
     }
     test "an empty text, a text too long for a version, and a text too long for any version are refused" {
         expect_throws<qrcode_exception>() { qrcode.of("").encode(); };
-        thirteen := repeat("a", qr_tables.capacity(2, correction.high, qr_mode.byte) - 1);
+        thirteen := repeat("a", qr_tables.capacity(2, correction.high, qr_mode.bytes) - 1);
         expect_throws<qrcode_exception>() { qrcode.of(thirteen).version(1).correction(correction.high).encode(); };
-        too_long := repeat("a", qr_tables.capacity(40, correction.high, qr_mode.byte) + 1);
+        too_long := repeat("a", qr_tables.capacity(40, correction.high, qr_mode.bytes) + 1);
         expect_throws<qrcode_exception>() { qrcode.of(too_long).version(40).correction(correction.high).encode(); };
         expect_throws<qrcode_exception>() { qrcode.of(too_long).correction(correction.high).encode(); };
     }

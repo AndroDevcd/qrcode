@@ -11,21 +11,21 @@ mod qrcode;
  */
 class qr_galois {
     /** exp(i) for i = 0 to 511: doubled so that log a + log b never has to be taken modulo 255 */
-    private static exp_table : _int64[]? = null;
+    private static exp_table : long[]? = null;
     /** log(n) for n = 1 to 255 */
-    private static log_table : _int64[]? = null;
+    private static log_table : long[]? = null;
 
     private static def build() {
-        exps := new _int64[512];
-        logs := new _int64[256];
-        x : _int64 = 1;
-        for(i : _int64 = 0; i < 255; i++) {
+        exps := new long[512];
+        logs := new long[256];
+        x : long = 1;
+        for(i : long = 0; i < 255; i++) {
             exps[i] = x;
             logs[x] = i;
             x = x << 1;
             if((x & 0x100) != 0) { x = x ^ 0x11D; }
         }
-        for(i : _int64 = 255; i < 512; i++) {
+        for(i : long = 255; i < 512; i++) {
             exps[i] = exps[i - 255];
         }
         exp_table = exps;
@@ -33,20 +33,20 @@ class qr_galois {
     }
 
     /** the logarithm of `n` (1 to 255) to the base of the generator 2; throws for n < 1, which has none */
-    static def log(n: _int64) : _int64 {
+    static def log(n: long) : long {
         if(n < 1) { throw new qrcode_exception("log(" + n + ") does not exist in GF(256)"); }
         if(log_table == null) { build(); }
         return log_table!![n];
     }
 
     /** 2 to the power `n` (0 to 511) in the field */
-    static def exp(n: _int64) : _int64 {
+    static def exp(n: long) : long {
         if(exp_table == null) { build(); }
         return exp_table!![n];
     }
 
     /** the product of `x` and `y` in the field; 0 when either is 0 */
-    static def mul(x: _int64, y: _int64) : _int64 {
+    static def mul(x: long, y: long) : long {
         if(x == 0 || y == 0) { return 0; }
         if(exp_table == null) { build(); }
         return exp_table!![log_table!![x] + log_table!![y]];
@@ -63,10 +63,10 @@ class qr_galois {
  */
 class qr_polynomial {
     /** the product of two polynomials */
-    static def mul(p1: _int64[], p2: _int64[]) : _int64[] {
-        result := new _int64[sizeof(p1) + sizeof(p2) - 1];
-        for(i : _int64 = 0; i < sizeof(p1); i++) {
-            for(j : _int64 = 0; j < sizeof(p2); j++) {
+    static def mul(p1: long[], p2: long[]) : long[] {
+        result := new long[sizeof(p1) + sizeof(p2) - 1];
+        for(i : long = 0; i < sizeof(p1); i++) {
+            for(j : long = 0; j < sizeof(p2); j++) {
                 result[i + j] = result[i + j] ^ qr_galois.mul(p1[i], p2[j]);
             }
         }
@@ -74,14 +74,14 @@ class qr_polynomial {
     }
 
     /** the remainder of `dividend` divided by `divisor`; leading zeros are dropped, so the result may be shorter than the divisor's degree */
-    static def remainder(dividend: _int64[], divisor: _int64[]) : _int64[] {
-        result : _int64[] = copy_of(dividend, 0);
+    static def remainder(dividend: long[], divisor: long[]) : long[] {
+        result : long[] = copy_of(dividend, 0);
         while(sizeof(result) - sizeof(divisor) >= 0) {
-            coefficient : _int64 = result[0];
-            for(i : _int64 = 0; i < sizeof(divisor); i++) {
+            coefficient : long = result[0];
+            for(i : long = 0; i < sizeof(divisor); i++) {
                 result[i] = result[i] ^ qr_galois.mul(divisor[i], coefficient);
             }
-            offset : _int64 = 0;
+            offset : long = 0;
             while(offset < sizeof(result) && result[offset] == 0) { offset++; }
             result = copy_of(result, offset);
         }
@@ -89,18 +89,18 @@ class qr_polynomial {
     }
 
     /** the generator polynomial of `degree`: the product of (x - 2^i) for i = 0 to degree - 1 */
-    static def generator(degree: _int64) : _int64[] {
-        poly : _int64[] = new _int64[] { 1 };
-        for(i : _int64 = 0; i < degree; i++) {
-            poly = mul(poly, new _int64[] { 1, qr_galois.exp(i) });
+    static def generator(degree: long) : long[] {
+        poly : long[] = new long[] { 1 };
+        for(i : long = 0; i < degree; i++) {
+            poly = mul(poly, new long[] { 1, qr_galois.exp(i) });
         }
         return poly;
     }
 
     /** the elements of `source` from `from` on, in a new array */
-    private static def copy_of(source: _int64[], from: _int64) : _int64[] {
-        result := new _int64[sizeof(source) - from];
-        for(i : _int64 = from; i < sizeof(source); i++) {
+    private static def copy_of(source: long[], from: long) : long[] {
+        result := new long[sizeof(source) - from];
+        for(i : long = from; i < sizeof(source); i++) {
             result[i - from] = source[i];
         }
         return result;
@@ -118,22 +118,22 @@ class qr_polynomial {
  */
 class qr_reed_solomon {
     /** how many error correction codewords a block gets */
-    degree : _int64;
-    private generator_poly : _int64[];
+    degree : long;
+    private generator_poly : long[];
 
-    qr_reed_solomon(degree: _int64) {
+    qr_reed_solomon(degree: long) {
         self->degree = degree;
         self->generator_poly = qr_polynomial.generator(degree);
     }
 
     /** the `degree` error correction codewords of `data` */
-    def encode(data: _int64[]) : _int64[] {
-        padded := new _int64[sizeof(data) + degree];
-        for(i : _int64 = 0; i < sizeof(data); i++) { padded[i] = data[i]; }
-        remainder : _int64[] = qr_polynomial.remainder(padded, generator_poly);
-        result := new _int64[degree];
-        start : _int64 = degree - sizeof(remainder);
-        for(i : _int64 = 0; i < sizeof(remainder); i++) {
+    def encode(data: long[]) : long[] {
+        padded := new long[sizeof(data) + degree];
+        for(i : long = 0; i < sizeof(data); i++) { padded[i] = data[i]; }
+        remainder : long[] = qr_polynomial.remainder(padded, generator_poly);
+        result := new long[degree];
+        start : long = degree - sizeof(remainder);
+        for(i : long = 0; i < sizeof(remainder); i++) {
             result[start + i] = remainder[i];
         }
         return result;

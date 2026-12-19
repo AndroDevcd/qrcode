@@ -19,28 +19,28 @@ import ( std.text )
  */
 class qr_segmenter {
     /** is `point` a digit? */
-    static def is_digit(point: _int64) : bool {
+    static def is_digit(point: long) : bool {
         return point >= 48 && point <= 57;
     }
 
     /** is `point` one of the alphanumeric characters that is not a digit: A-Z, space, $ % * + - . / : */
-    static def is_alphanumeric_sign(point: _int64) : bool {
+    static def is_alphanumeric_sign(point: long) : bool {
         return !is_digit(point) && qr_segment.alphanumeric_value(point) >= 0;
     }
 
     /** the class of a character for the first cut: the mode of the run it belongs to */
-    static def class_of(point: _int64) : qr_mode {
+    static def class_of(point: long) : qr_mode {
         if(is_digit(point)) { return qr_mode.numeric; }
         if(is_alphanumeric_sign(point)) { return qr_mode.alphanumeric; }
         if(qr_sjis.is_kanji(point)) { return qr_mode.kanji; }
-        return qr_mode.byte;
+        return qr_mode.bytes;
     }
 
     /** is every character of `text` a digit? (an empty text: no) */
     static def is_numeric(text: string) : bool {
         points := utf8.code_points(text);
         if(sizeof(points) == 0) { return false; }
-        for(i : _int64 = 0; i < sizeof(points); i++) { if(!is_digit(points[i])) { return false; } }
+        for(i : long = 0; i < sizeof(points); i++) { if(!is_digit(points[i])) { return false; } }
         return true;
     }
 
@@ -48,7 +48,7 @@ class qr_segmenter {
     static def is_alphanumeric(text: string) : bool {
         points := utf8.code_points(text);
         if(sizeof(points) == 0) { return false; }
-        for(i : _int64 = 0; i < sizeof(points); i++) { if(qr_segment.alphanumeric_value(points[i]) < 0) { return false; } }
+        for(i : long = 0; i < sizeof(points); i++) { if(qr_segment.alphanumeric_value(points[i]) < 0) { return false; } }
         return true;
     }
 
@@ -56,7 +56,7 @@ class qr_segmenter {
     static def is_kanji(text: string) : bool {
         points := utf8.code_points(text);
         if(sizeof(points) == 0) { return false; }
-        for(i : _int64 = 0; i < sizeof(points); i++) { if(!qr_sjis.is_kanji(points[i])) { return false; } }
+        for(i : long = 0; i < sizeof(points); i++) { if(!qr_sjis.is_kanji(points[i])) { return false; } }
         return true;
     }
 
@@ -65,20 +65,20 @@ class qr_segmenter {
         if(is_numeric(text)) { return qr_mode.numeric; }
         if(is_alphanumeric(text)) { return qr_mode.alphanumeric; }
         if(is_kanji(text)) { return qr_mode.kanji; }
-        return qr_mode.byte;
+        return qr_mode.bytes;
     }
 
     /** a segment of `text` in `mode`; throws qrcode_exception when the mode cannot hold the text (byte mode holds everything) */
     static def segment_of(text: string, mode: qr_mode) : qr_segment {
         best := qr_segmenter.best_mode(text);
-        if(mode != qr_mode.byte && mode_bit(mode) < mode_bit(best)) {
+        if(mode != qr_mode.bytes && mode_bit(mode) < mode_bit(best)) {
             throw new qrcode_exception("\"" + text + "\" cannot be encoded in " + mode_name(mode) + " mode; " + mode_name(best) + " holds it");
         }
         return qr_segment.of(mode, text);
     }
 
     /** the mode indicator of `mode` (1, 2, 4, 8): the order of the modes by what they can hold */
-    static def mode_bit(mode: qr_mode) : _int64 {
+    static def mode_bit(mode: qr_mode) : long {
         when(mode) {
             qr_mode.numeric -> { return 1; }
             qr_mode.alphanumeric -> { return 2; }
@@ -107,16 +107,16 @@ class qr_segmenter {
     }
 
     /** the runs of one class, as (mode, code points) */
-    private static def runs_of(points: _int64[]) : list<qr_run> {
+    private static def runs_of(points: long[]) : list<qr_run> {
         result := new list<qr_run>();
-        n : _int64 = sizeof(points);
-        start : _int64 = 0;
+        n : long = sizeof(points);
+        start : long = 0;
         while(start < n) {
             mode := class_of(points[start]);
-            end : _int64 = start + 1;
+            end : long = start + 1;
             while(end < n && class_of(points[end]) == mode) { end++; }
-            piece := new _int64[end - start];
-            for(i : _int64 = start; i < end; i++) { piece[i - start] = points[i]; }
+            piece := new long[end - start];
+            for(i : long = start; i < end; i++) { piece[i - start] = points[i]; }
             result.add(new qr_run(mode, piece));
             start = end;
         }
@@ -127,29 +127,29 @@ class qr_segmenter {
      * the segments that encode `text` in the fewest bits for a symbol of `version` (the version decides what a mode switch
      * costs), adjacent segments of one mode merged
      */
-    static def optimized(text: string, version: _int64) : list<qr_segment> {
+    static def optimized(text: string, version: long) : list<qr_segment> {
         runs := runs_of(utf8.code_points(text));
         // the choices for each run: one node per mode it could take, in the order node-qrcode lists them
         groups := new list<list<qr_node>>();
         foreach(run in runs) {
             group := new list<qr_node>();
-            chars : _int64 = sizeof(run.points);
+            chars : long = sizeof(run.points);
             when(run.mode) {
                 qr_mode.numeric -> {
                     group.add(new qr_node(run, qr_mode.numeric, chars));
                     group.add(new qr_node(run, qr_mode.alphanumeric, chars));
-                    group.add(new qr_node(run, qr_mode.byte, chars));
+                    group.add(new qr_node(run, qr_mode.bytes, chars));
                 }
                 qr_mode.alphanumeric -> {
                     group.add(new qr_node(run, qr_mode.alphanumeric, chars));
-                    group.add(new qr_node(run, qr_mode.byte, chars));
+                    group.add(new qr_node(run, qr_mode.bytes, chars));
                 }
                 qr_mode.kanji -> {
                     group.add(new qr_node(run, qr_mode.kanji, chars));
-                    group.add(new qr_node(run, qr_mode.byte, byte_length(run.points)));
+                    group.add(new qr_node(run, qr_mode.bytes, byte_length(run.points)));
                 }
-                qr_mode.byte -> {
-                    group.add(new qr_node(run, qr_mode.byte, byte_length(run.points)));
+                qr_mode.bytes -> {
+                    group.add(new qr_node(run, qr_mode.bytes, byte_length(run.points)));
                 }
             }
             groups.add(group);
@@ -157,12 +157,12 @@ class qr_segmenter {
         path := shortest_path(groups, version);
         // merge adjacent nodes of one mode into segments
         result := new list<qr_segment>();
-        merged_points := new list<_int64>();
-        merged_mode := qr_mode.byte;
+        merged_points := new list<long>();
+        merged_mode := qr_mode.bytes;
         foreach(node in path) {
             if(merged_points.size() > 0 && node.mode != merged_mode) {
                 result.add(qr_segment.of(merged_mode, utf8.from_code_points(merged_points.to_array())));
-                merged_points = new list<_int64>();
+                merged_points = new list<long>();
             }
             merged_mode = node.mode;
             foreach(p in node.run.points) { merged_points.add(p); }
@@ -174,9 +174,9 @@ class qr_segmenter {
     }
 
     /** the UTF-8 bytes these code points take */
-    private static def byte_length(points: _int64[]) : _int64 {
-        total : _int64 = 0;
-        for(i : _int64 = 0; i < sizeof(points); i++) { total += utf8.size_of_point(points[i]); }
+    private static def byte_length(points: long[]) : long {
+        total : long = 0;
+        for(i : long = 0; i < sizeof(points); i++) { total += utf8.size_of_point(points[i]); }
         return total;
     }
 
@@ -190,15 +190,15 @@ class qr_segmenter {
      * while the graph is built - it is set to the last length seen, whatever its mode. That is node-qrcode's `lastCount`,
      * kept here as it is so that the segments are the same.
      */
-    private static def shortest_path(groups: list<list<qr_node>>, version: _int64) : list<qr_node> {
+    private static def shortest_path(groups: list<list<qr_node>>, version: long) : list<qr_node> {
         // node ids: 0 is start, the groups' nodes follow, the last id is end
         nodes := new list<qr_node>();
-        count : _int64 = 1;
+        count : long = 1;
         foreach(group in groups) { foreach(node in group) { node.id = count; count++; nodes.add(node); } }
-        end : _int64 = count;
-        edges_to := new list<list<_int64>>();
-        edges_cost := new list<list<_int64>>();
-        for(i : _int64 = 0; i <= end; i++) { edges_to.add(new list<_int64>()); edges_cost.add(new list<_int64>()); }
+        end : long = count;
+        edges_to := new list<list<long>>();
+        edges_cost := new list<list<long>>();
+        for(i : long = 0; i <= end; i++) { edges_to.add(new list<long>()); edges_cost.add(new list<long>()); }
         previous := new list<qr_node>();
         at_start : bool = true;
         foreach(group in groups) {
@@ -208,7 +208,7 @@ class qr_segmenter {
                     edges_cost.at(0).add(qr_segment.bits_of(node.mode, node.length) + 4 + qr_tables.char_count_bits(node.mode, version));
                 } else {
                     foreach(prev in previous) {
-                        cost : _int64 = 0;
+                        cost : long = 0;
                         if(prev.mode == node.mode) {
                             cost = qr_segment.bits_of(node.mode, prev.last_count + node.length) - qr_segment.bits_of(node.mode, prev.last_count);
                             prev.last_count += node.length;
@@ -231,26 +231,26 @@ class qr_segmenter {
             foreach(prev in previous) { edges_to.at(prev.id).add(end); edges_cost.at(prev.id).add(0); }
         }
         // Dijkstra with a queue that pops the lowest cost, the earliest pushed among equals (a stable sort and a shift)
-        costs := new _int64[end + 1];
-        seen := new _int8[end + 1];
-        predecessor := new _int64[end + 1];
-        queue_node := new list<_int64>();
-        queue_cost := new list<_int64>();
+        costs := new long[end + 1];
+        seen := new char[end + 1];
+        predecessor := new long[end + 1];
+        queue_node := new list<long>();
+        queue_cost := new list<long>();
         queue_node.add(0);
         queue_cost.add(0);
         seen[0] = 1;
         while(queue_node.size() > 0) {
-            best : _int64 = 0;
-            for(i : _int64 = 1; i < queue_node.size(); i++) { if(queue_cost.at(i) < queue_cost.at(best)) { best = i; } }
-            u : _int64 = queue_node.at(best);
-            cost_u : _int64 = queue_cost.at(best);
+            best : long = 0;
+            for(i : long = 1; i < queue_node.size(); i++) { if(queue_cost.at(i) < queue_cost.at(best)) { best = i; } }
+            u : long = queue_node.at(best);
+            cost_u : long = queue_cost.at(best);
             queue_node.remove_at(best);
             queue_cost.remove_at(best);
             targets := edges_to.at(u);
             weights := edges_cost.at(u);
-            for(k : _int64 = 0; k < targets.size(); k++) {
-                v : _int64 = targets.at(k);
-                through : _int64 = cost_u + weights.at(k);
+            for(k : long = 0; k < targets.size(); k++) {
+                v : long = targets.at(k);
+                through : long = cost_u + weights.at(k);
                 if(seen[v] == 0 || costs[v] > through) {
                     seen[v] = 1;
                     costs[v] = through;
@@ -261,7 +261,7 @@ class qr_segmenter {
             }
         }
         path := new list<qr_node>();
-        at : _int64 = predecessor[end];
+        at : long = predecessor[end];
         while(at != 0) {
             path.insert(0, nodes.at(at - 1));
             at = predecessor[at];
@@ -273,9 +273,9 @@ class qr_segmenter {
 /** a run of characters of one class, as the first cut finds them */
 class qr_run {
     mode : qr_mode;
-    points : _int64[];
+    points : long[];
 
-    qr_run(mode: qr_mode, points: _int64[]) {
+    qr_run(mode: qr_mode, points: long[]) {
         self->mode = mode;
         self->points = points;
     }
@@ -285,12 +285,12 @@ class qr_run {
 class qr_node {
     run : qr_run;
     mode : qr_mode;
-    length : _int64;
+    length : long;
     /** node-qrcode's `lastCount`, see qr_segmenter.shortest_path */
-    last_count : _int64 = 0;
-    id : _int64 = 0;
+    last_count : long = 0;
+    id : long = 0;
 
-    qr_node(run: qr_run, mode: qr_mode, length: _int64) {
+    qr_node(run: qr_run, mode: qr_mode, length: long) {
         self->run = run;
         self->mode = mode;
         self->length = length;

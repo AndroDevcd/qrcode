@@ -18,9 +18,9 @@ class qr_encoder {
      * or the forced one), then encoded. Throws qrcode_exception for an empty text, a text too long for version 40 at
      * `level`, or a forced version too small for it.
      */
-    static def encode_text(text: string, version: _int64, level: correction, mask: _int64) : qr_symbol {
+    static def encode_text(text: string, version: long, level: correction, mask: long) : qr_symbol {
         if(text.size() == 0) { throw new qrcode_exception("there is no text to encode"); }
-        estimated : _int64 = version;
+        estimated : long = version;
         if(estimated == 0) {
             estimated = qr_tables.best_version(qr_segmenter.raw_split(text), level);
         }
@@ -29,19 +29,19 @@ class qr_encoder {
     }
 
     /** the symbol for these segments (see encode_text for the rules of `version` and `mask`) */
-    static def encode(segments: list<qr_segment>, version: _int64, level: correction, mask: _int64) : qr_symbol {
+    static def encode(segments: list<qr_segment>, version: long, level: correction, mask: long) : qr_symbol {
         if(version != 0) { qr_tables.check_version(version); }
         if(mask != 0 - 1 && !qr_mask.is_pattern(mask)) { throw new qrcode_exception("a mask pattern is 0 to 7, not " + mask); }
-        best : _int64 = qr_tables.best_version(segments, level);
+        best : long = qr_tables.best_version(segments, level);
         if(best == 0) { throw new qrcode_exception("the text is too long for a QR code at this correction level (version 40 cannot hold it)"); }
-        chosen : _int64 = version;
+        chosen : long = version;
         if(chosen == 0) {
             chosen = best;
         } else if(chosen < best) {
             throw new qrcode_exception("the chosen version " + chosen + " cannot hold this text: version " + best + " is needed");
         }
-        codewords : _int64[] = create_data(chosen, level, segments);
-        size : _int64 = qr_tables.symbol_size(chosen);
+        codewords : long[] = create_data(chosen, level, segments);
+        size : long = qr_tables.symbol_size(chosen);
         matrix := new qr_matrix(size);
         setup_finder_patterns(matrix, chosen);
         setup_timing_patterns(matrix);
@@ -50,7 +50,7 @@ class qr_encoder {
         setup_format_info(matrix, level, 0);
         if(chosen >= 7) { setup_version_info(matrix, chosen); }
         setup_data(matrix, codewords);
-        pattern : _int64 = mask;
+        pattern : long = mask;
         if(pattern < 0) {
             pattern = qr_mask.best(matrix) { setup_format_info(matrix, level, it); };
         }
@@ -63,18 +63,18 @@ class qr_encoder {
      * the bit stream of the segments (mode indicator, character count, data for each), the terminator, zero bits up to a
      * byte, pad codewords 0xEC and 0x11 by turns, then the final interleaved codewords with error correction
      */
-    static def create_data(version: _int64, level: correction, segments: list<qr_segment>) : _int64[] {
+    static def create_data(version: long, level: correction, segments: list<qr_segment>) : long[] {
         buffer := new qr_bit_buffer();
         foreach(segment in segments) {
             buffer.put(qr_segmenter.mode_bit(segment.mode), 4);
             buffer.put(segment.length(), qr_tables.char_count_bits(segment.mode, version));
             segment.write(buffer);
         }
-        data_bits : _int64 = qr_tables.data_bits(version, level);
+        data_bits : long = qr_tables.data_bits(version, level);
         if(buffer.length() + 4 <= data_bits) { buffer.put(0, 4); }
         while(buffer.length() % 8 != 0) { buffer.put_bit(false); }
-        remaining : _int64 = (data_bits - buffer.length()) / 8;
-        for(i : _int64 = 0; i < remaining; i++) {
+        remaining : long = (data_bits - buffer.length()) / 8;
+        for(i : long = 0; i < remaining; i++) {
             buffer.put(i % 2 == 1 ? 0x11 : 0xEC, 8);
         }
         return create_codewords(buffer.bytes(), version, level);
@@ -85,39 +85,39 @@ class qr_encoder {
      * error correction codewords for each, then data interleaved codeword by codeword across the blocks followed by the
      * error correction the same way
      */
-    static def create_codewords(data: _int64[], version: _int64, level: correction) : _int64[] {
-        total : _int64 = qr_tables.total_codewords(version);
-        ec_total : _int64 = qr_tables.ec_codewords(version, level);
-        data_total : _int64 = total - ec_total;
-        blocks : _int64 = qr_tables.ec_blocks(version, level);
-        blocks_in_group2 : _int64 = total % blocks;
-        blocks_in_group1 : _int64 = blocks - blocks_in_group2;
-        total_in_group1 : _int64 = total / blocks;
-        data_in_group1 : _int64 = data_total / blocks;
-        data_in_group2 : _int64 = data_in_group1 + 1;
-        ec_count : _int64 = total_in_group1 - data_in_group1;
+    static def create_codewords(data: long[], version: long, level: correction) : long[] {
+        total : long = qr_tables.total_codewords(version);
+        ec_total : long = qr_tables.ec_codewords(version, level);
+        data_total : long = total - ec_total;
+        blocks : long = qr_tables.ec_blocks(version, level);
+        blocks_in_group2 : long = total % blocks;
+        blocks_in_group1 : long = blocks - blocks_in_group2;
+        total_in_group1 : long = total / blocks;
+        data_in_group1 : long = data_total / blocks;
+        data_in_group2 : long = data_in_group1 + 1;
+        ec_count : long = total_in_group1 - data_in_group1;
         encoder := new qr_reed_solomon(ec_count);
         made := new list<qr_block>();
-        offset : _int64 = 0;
-        longest : _int64 = 0;
-        for(b : _int64 = 0; b < blocks; b++) {
-            length : _int64 = b < blocks_in_group1 ? data_in_group1 : data_in_group2;
-            block := new _int64[length];
-            for(i : _int64 = 0; i < length; i++) { block[i] = offset + i < sizeof(data) ? data[offset + i] : 0; }
+        offset : long = 0;
+        longest : long = 0;
+        for(b : long = 0; b < blocks; b++) {
+            length : long = b < blocks_in_group1 ? data_in_group1 : data_in_group2;
+            block := new long[length];
+            for(i : long = 0; i < length; i++) { block[i] = offset + i < sizeof(data) ? data[offset + i] : 0; }
             made.add(new qr_block(block, encoder.encode(block)));
             offset += length;
             if(length > longest) { longest = length; }
         }
-        result := new _int64[total];
-        index : _int64 = 0;
-        for(i : _int64 = 0; i < longest; i++) {
-            for(r : _int64 = 0; r < blocks; r++) {
+        result := new long[total];
+        index : long = 0;
+        for(i : long = 0; i < longest; i++) {
+            for(r : long = 0; r < blocks; r++) {
                 block := made.at(r).data;
                 if(i < sizeof(block)) { result[index] = block[i]; index++; }
             }
         }
-        for(i : _int64 = 0; i < ec_count; i++) {
-            for(r : _int64 = 0; r < blocks; r++) {
+        for(i : long = 0; i < ec_count; i++) {
+            for(r : long = 0; r < blocks; r++) {
                 result[index] = made.at(r).ec[i];
                 index++;
             }
@@ -126,15 +126,15 @@ class qr_encoder {
     }
 
     /** the three finder patterns with their light separators, reserved */
-    static def setup_finder_patterns(matrix: qr_matrix, version: _int64) {
-        size : _int64 = matrix.size();
+    static def setup_finder_patterns(matrix: qr_matrix, version: long) {
+        size : long = matrix.size();
         positions := qr_tables.finder_positions(version);
-        for(p : _int64 = 0; p < sizeof(positions); p += 2) {
-            row : _int64 = positions[p];
-            column : _int64 = positions[p + 1];
-            for(r : _int64 = 0 - 1; r <= 7; r++) {
+        for(p : long = 0; p < sizeof(positions); p += 2) {
+            row : long = positions[p];
+            column : long = positions[p + 1];
+            for(r : long = 0 - 1; r <= 7; r++) {
                 if(row + r <= 0 - 1 || size <= row + r) { continue; }
-                for(c : _int64 = 0 - 1; c <= 7; c++) {
+                for(c : long = 0 - 1; c <= 7; c++) {
                     if(column + c <= 0 - 1 || size <= column + c) { continue; }
                     dark : bool = (r >= 0 && r <= 6 && (c == 0 || c == 6)) ||
                                   (c >= 0 && c <= 6 && (r == 0 || r == 6)) ||
@@ -147,8 +147,8 @@ class qr_encoder {
 
     /** the two timing patterns in row 6 and column 6, dark on even positions, reserved (before the alignment patterns) */
     static def setup_timing_patterns(matrix: qr_matrix) {
-        size : _int64 = matrix.size();
-        for(r : _int64 = 8; r < size - 8; r++) {
+        size : long = matrix.size();
+        for(r : long = 8; r < size - 8; r++) {
             value : bool = r % 2 == 0;
             matrix.put(r, 6, value, true);
             matrix.put(6, r, value, true);
@@ -156,13 +156,13 @@ class qr_encoder {
     }
 
     /** the alignment patterns of `version` (5 x 5, dark frame, dark centre), reserved */
-    static def setup_alignment_patterns(matrix: qr_matrix, version: _int64) {
+    static def setup_alignment_patterns(matrix: qr_matrix, version: long) {
         positions := qr_tables.alignment_positions(version);
-        for(p : _int64 = 0; p < sizeof(positions); p += 2) {
-            row : _int64 = positions[p];
-            column : _int64 = positions[p + 1];
-            for(r : _int64 = 0 - 2; r <= 2; r++) {
-                for(c : _int64 = 0 - 2; c <= 2; c++) {
+        for(p : long = 0; p < sizeof(positions); p += 2) {
+            row : long = positions[p];
+            column : long = positions[p + 1];
+            for(r : long = 0 - 2; r <= 2; r++) {
+                for(c : long = 0 - 2; c <= 2; c++) {
                     dark : bool = r == 0 - 2 || r == 2 || c == 0 - 2 || c == 2 || (r == 0 && c == 0);
                     matrix.put(row + r, column + c, dark, true);
                 }
@@ -171,12 +171,12 @@ class qr_encoder {
     }
 
     /** the 18 bits of version information in their two 6 x 3 blocks (versions 7 and up), reserved */
-    static def setup_version_info(matrix: qr_matrix, version: _int64) {
-        size : _int64 = matrix.size();
-        bits : _int64 = qr_tables.version_bits(version);
-        for(i : _int64 = 0; i < 18; i++) {
-            row : _int64 = i / 3;
-            column : _int64 = i % 3 + size - 8 - 3;
+    static def setup_version_info(matrix: qr_matrix, version: long) {
+        size : long = matrix.size();
+        bits : long = qr_tables.version_bits(version);
+        for(i : long = 0; i < 18; i++) {
+            row : long = i / 3;
+            column : long = i % 3 + size - 8 - 3;
             dark : bool = ((bits >> i) & 1) == 1;
             matrix.put(row, column, dark, true);
             matrix.put(column, row, dark, true);
@@ -184,10 +184,10 @@ class qr_encoder {
     }
 
     /** the 15 bits of format information for `level` and `pattern` twice around the finder patterns, and the dark module, reserved */
-    static def setup_format_info(matrix: qr_matrix, level: correction, pattern: _int64) {
-        size : _int64 = matrix.size();
-        bits : _int64 = qr_tables.format_bits(level, pattern);
-        for(i : _int64 = 0; i < 15; i++) {
+    static def setup_format_info(matrix: qr_matrix, level: correction, pattern: long) {
+        size : long = matrix.size();
+        bits : long = qr_tables.format_bits(level, pattern);
+        for(i : long = 0; i < 15; i++) {
             dark : bool = ((bits >> i) & 1) == 1;
             // down the column next to the top left finder pattern, then up from the bottom
             if(i < 6) {
@@ -210,17 +210,17 @@ class qr_encoder {
     }
 
     /** the codewords into the unreserved modules, two columns at a time from the right, up and down by turns, skipping column 6 */
-    static def setup_data(matrix: qr_matrix, data: _int64[]) {
-        size : _int64 = matrix.size();
-        increment : _int64 = 0 - 1;
-        row : _int64 = size - 1;
-        bit_index : _int64 = 7;
-        byte_index : _int64 = 0;
-        column : _int64 = size - 1;
+    static def setup_data(matrix: qr_matrix, data: long[]) {
+        size : long = matrix.size();
+        increment : long = 0 - 1;
+        row : long = size - 1;
+        bit_index : long = 7;
+        byte_index : long = 0;
+        column : long = size - 1;
         while(column > 0) {
             if(column == 6) { column--; }
             while(true) {
-                for(c : _int64 = 0; c < 2; c++) {
+                for(c : long = 0; c < 2; c++) {
                     if(!matrix.is_reserved(row, column - c)) {
                         dark : bool = false;
                         if(byte_index < sizeof(data)) {
@@ -248,10 +248,10 @@ class qr_encoder {
 
 /** one block of data codewords with its error correction codewords (qr_encoder.create_codewords) */
 class qr_block {
-    data : _int64[];
-    ec : _int64[];
+    data : long[];
+    ec : long[];
 
-    qr_block(data: _int64[], ec: _int64[]) {
+    qr_block(data: long[], ec: long[]) {
         self->data = data;
         self->ec = ec;
     }

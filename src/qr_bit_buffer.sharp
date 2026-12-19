@@ -12,24 +12,24 @@ mod qrcode;
  *     bits.bytes()                         // the bytes so far, the last one padded with zeros
  */
 class qr_bit_buffer {
-    private buffer : list<_int64> = new list<_int64>();
-    private count : _int64 = 0;
+    private buffer : list<long> = new list<long>();
+    private count : long = 0;
 
     /** the bit at `index` (0 is the first) */
-    def bit_at(index: _int64) : bool {
+    def bit_at(index: long) : bool {
         return ((buffer.at(index / 8) >> (7 - index % 8)) & 1) == 1;
     }
 
     /** the lowest `bits` bits of `value`, the highest first */
-    def put(value: _int64, bits: _int64) {
-        for(i : _int64 = 0; i < bits; i++) {
+    def put(value: long, bits: long) {
+        for(i : long = 0; i < bits; i++) {
             put_bit(((value >> (bits - i - 1)) & 1) == 1);
         }
     }
 
     /** one bit */
     def put_bit(bit: bool) {
-        index : _int64 = count / 8;
+        index : long = count / 8;
         if(buffer.size() <= index) { buffer.add(0); }
         if(bit) {
             buffer.put(index, buffer.at(index) | (0x80 >> (count % 8)));
@@ -38,14 +38,14 @@ class qr_bit_buffer {
     }
 
     /** how many bits are in the buffer */
-    def length() : _int64 {
+    def length() : long {
         return count;
     }
 
     /** the bits as bytes (numbers 0 to 255), the last byte padded with zero bits */
-    def bytes() : _int64[] {
-        result := new _int64[buffer.size()];
-        for(i : _int64 = 0; i < buffer.size(); i++) { result[i] = buffer.at(i); }
+    def bytes() : long[] {
+        result := new long[buffer.size()];
+        for(i : long = 0; i < buffer.size(); i++) { result[i] = buffer.at(i); }
         return result;
     }
 }

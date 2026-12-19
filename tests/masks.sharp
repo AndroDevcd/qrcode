@@ -18,21 +18,21 @@ def failures_text(failures: list<string>) : string {
 /** the matrix as its 0s and 1s in one text, row after row */
 def bits_text(matrix: qr_matrix) : string {
     made := new string_builder();
-    for(i : _int64 = 0; i < sizeof(matrix.data); i++) { made.append(matrix.data[i] != 0 ? "1" : "0"); }
+    for(i : long = 0; i < sizeof(matrix.data); i++) { made.append(matrix.data[i] != 0 ? "1" : "0"); }
     return made.build();
 }
 
 /** a matrix of `size` loaded with `values` */
-def matrix_of(size: _int64, values: _int64[]) : qr_matrix {
+def matrix_of(size: long, values: long[]) : qr_matrix {
     m := new qr_matrix(size);
     m.load(values);
     return m;
 }
 
 /** `ones` ones followed by `zeros` zeros */
-def fill(ones: _int64, zeros: _int64) : _int64[] {
-    values := new _int64[ones + zeros];
-    for(i : _int64 = 0; i < ones; i++) { values[i] = 1; }
+def fill(ones: long, zeros: long) : long[] {
+    values := new long[ones + zeros];
+    for(i : long = 0; i < ones; i++) { values[i] = 1; }
     return values;
 }
 
@@ -51,15 +51,15 @@ def expected_patterns() : string[] {
 }
 
 /** the 36 bits of a pattern text as numbers */
-def values_of(text: string) : _int64[] {
-    values := new _int64[text.size()];
-    for(i : _int64 = 0; i < text.size(); i++) { values[i] = text.at(i).value == 49 ? 1 : 0; }
+def values_of(text: string) : long[] {
+    values := new long[text.size()];
+    for(i : long = 0; i < text.size(); i++) { values[i] = text.at(i) == 49 ? 1 : 0; }
     return values;
 }
 
 /** the 11 x 11 matrix of node-qrcode's N3 and best-mask tests */
 def n3_matrix() : qr_matrix {
-    return matrix_of(11, new _int64[] {
+    return matrix_of(11, new long[] {
         0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 1,
         0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1,
         0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1,
@@ -85,7 +85,7 @@ tests "qrcode.masks" {
     test "the eight patterns on an empty 6 x 6 matrix" {
         wanted := expected_patterns();
         failures := new list<string>();
-        for(pattern : _int64 = 0; pattern < 8; pattern++) {
+        for(pattern : long = 0; pattern < 8; pattern++) {
             m := new qr_matrix(6);
             qr_mask.apply(pattern, m);
             if(bits_text(m) != wanted[pattern]) { failures.add("pattern " + pattern + ": " + bits_text(m)); }
@@ -110,7 +110,7 @@ tests "qrcode.masks" {
         expect(bits_text(m)).should_be(before);
     }
     test "penalty N1: runs of five or more" {
-        m := matrix_of(11, new _int64[] {
+        m := matrix_of(11, new long[] {
             1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1,
             1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1,
             0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1,
@@ -131,7 +131,7 @@ tests "qrcode.masks" {
         expect(qr_mask.penalty_n1(matrix_of(6, values_of(patterns[5])))).should_be(20);
     }
     test "penalty N2: 2 x 2 blocks" {
-        m := matrix_of(8, new _int64[] {
+        m := matrix_of(8, new long[] {
             1, 1, 1, 1, 1, 1, 1, 1,
             1, 1, 1, 0, 0, 0, 1, 1,
             0, 1, 1, 1, 0, 0, 1, 1,
@@ -149,7 +149,7 @@ tests "qrcode.masks" {
     }
     test "penalty N3: finder-like runs" {
         expect(qr_mask.penalty_n3(n3_matrix())).should_be(160);
-        m := matrix_of(11, new _int64[] {
+        m := matrix_of(11, new long[] {
             1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0,
             1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0,
             1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0,
@@ -171,7 +171,7 @@ tests "qrcode.masks" {
     }
     test "the best mask is a pattern 0 to 7" {
         m := n3_matrix();
-        best : _int64 = qr_mask.best(m) { };
+        best : long = qr_mask.best(m) { };
         expect(best >= 0 && best < 8, "a pattern");
     }
 }
